@@ -115,7 +115,7 @@ Each milestone is built, tested and reviewed by the product owner before the nex
 
 **M6 is split into two phases (PO 2026-11-27).** Design: `docs/M6-DESIGN.md`.
 
-**M6A Profile Pictures & In-app Notifications** — **Built**, awaiting PO review (2026-11-28; branch `m6-notifications`; design `docs/M6-DESIGN.md` rev 2, D103–D125, PO answers Q86–Q97; security review `docs/M6-SEC6.md`, 0 high, 1 medium, 7 low, all fixed; migrations 0030–0034). Existing local infrastructure only, no cloud services.
+**M6A Profile Pictures & In-app Notifications** — **Merged** (PR #6, 2026-11-28; branch `m6-notifications`; design `docs/M6-DESIGN.md` rev 2, D103–D125, PO answers Q86–Q97; security review `docs/M6-SEC6.md`, 0 high, 1 medium, 7 low, all fixed; migrations 0030–0034). Existing local infrastructure only, no cloud services.
 - Profile pictures: upload, crop, preview, replace and remove on mobile and desktop; default avatars; shown consistently on profiles, leaderboards, deeds, recognition activity, reviews and comments; secure validation and storage through the existing media pipeline.
 - Social-style in-app notifications: bell, unread count, history, tap-through navigation, read/unread, preferences. Covers recognitions of my deeds, recognitions by people I follow, new followers, deed activity, replies, review decisions and appeal outcomes. Limits against too many notifications; no confidential moderation details (M5 D101).
 
@@ -124,8 +124,12 @@ Each milestone is built, tested and reviewed by the product owner before the nex
 - Browser push through Firebase Cloud Messaging (FCM), sent from the existing job worker (PO option 2026-11-21).
 - Other cloud setup carried from earlier milestones as needed.
 
-**M6C Monthly Challenges** (right after M6A, before M6B; local infrastructure only; PO Q96, 2026-11-27)
-- Monthly kindness challenges, including sponsored ones, and participation tracking. Starting design: `docs/M6-DESIGN.md` §13.
+**M6C LinkedIn Sharing & Achievement Showcase** (PO 2026-11-28, replacing challenges in this slot; design `docs/M6C-DESIGN.md` rev 2, D126–D136, PO answers Q98–Q110). Built on local infrastructure; goes live for members with production hosting (Q99).
+- C1: achievement share cards. The member chooses what to show (verified deed count, tier, badges, Kindness Hero titles; never points or ranks), sees a preview and confirms. This creates a revocable public page with a rich LinkedIn preview and card image, three editable post texts, a download, and "Shared pages" with view counts. The page explains its terms to outsiders.
+- C2: a LinkedIn button in the deed share sheet (the generic preview stays).
+- Later (Q103): direct posting through the LinkedIn API. Not offered (Q104): "Add to Profile".
+
+**Parked: Monthly Challenges** (was M6C under Q96; parked by the PO 2026-11-28). Design kept in `docs/M6-DESIGN.md` §13.
 
 **M7 Moderation**
 - Report a post. (Comment reporting and removal were moved into M3, PO decision Q38.)
