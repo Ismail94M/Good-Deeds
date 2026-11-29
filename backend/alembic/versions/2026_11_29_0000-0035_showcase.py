@@ -6,7 +6,10 @@ module tables, the ``showcase`` v1 config, and ``linkedin`` as a feed share targ
 - ``showcase_shares``: one row per share; ``code`` unique (D130). Revocation columns are
   consistent (``revoked_has_reason``, ``revoked_by_only_if_revoked``); images are held only
   after a revoke and purged only after a hold (D135); ``rendered_state`` is set exactly when a
-  card version exists. Partial indexes serve the render, hold and purge jobs.
+  card version exists. Partial indexes serve the render, hold and purge jobs. SEC6C (before
+  the branch was pushed): ``*_attempts``/``*_retry_at`` backoff columns for the render, hold and
+  purge jobs, the ``render_failed`` reason, and no ``post_text_hash`` (nothing of the post text
+  is stored).
 - ``showcase_share_items``: PK ``(share_id, position)``; ``ref_id`` exactly for badge and title
   items; one deed-count and one tier item per share, and each award once. Ranks are never an
   item kind (Q102).
@@ -47,13 +50,21 @@ SHOWCASE_V1: dict[str, Any] = {
     "rate_preview_user": "60/3600",
     "rate_read_user": "120/60",
     "rate_page_ip": "120/60",
+    "render_max_attempts": 5,
     "share_page_robots": "noindex",
     "allow_avatar": True,
     "revoked_image_retention_days": 7,
     "shareable_title_keys": ["hero"],
-    "card_cache_seconds": 3600,
+    "card_cache_seconds": 300,
 }
-REVOKE_REASONS = ("member", "award_withdrawn", "account_inactive", "nothing_valid", "admin")
+REVOKE_REASONS = (
+    "member",
+    "award_withdrawn",
+    "account_inactive",
+    "nothing_valid",
+    "admin",
+    "render_failed",
+)
 ITEM_KINDS = ("deed_count", "tier", "badge", "title")
 OLD_TARGETS = ("whatsapp", "copy_link", "web_share")
 NEW_TARGETS = (*OLD_TARGETS, "linkedin")
@@ -116,12 +127,17 @@ def upgrade() -> None:
         sa.Column("show_city", sa.Boolean(), nullable=False),
         sa.Column("show_area", sa.Boolean(), nullable=False),
         sa.Column("show_profile_link", sa.Boolean(), nullable=False),
-        sa.Column("post_text_hash", sa.String(length=64), nullable=True),
         sa.Column("card_version", sa.Integer(), server_default=sa.text("0"), nullable=False),
         sa.Column("rendered_state", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
         sa.Column("render_requested_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("view_count", sa.Integer(), server_default=sa.text("0"), nullable=False),
         sa.Column("last_viewed_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("render_attempts", sa.Integer(), server_default=sa.text("0"), nullable=False),
+        sa.Column("render_retry_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("hold_attempts", sa.Integer(), server_default=sa.text("0"), nullable=False),
+        sa.Column("hold_retry_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("purge_attempts", sa.Integer(), server_default=sa.text("0"), nullable=False),
+        sa.Column("purge_retry_at", sa.DateTime(timezone=True), nullable=True),
         sa.CheckConstraint(
             "(revoked_at IS NULL) = (revoked_reason IS NULL)",
             name=op.f("ck_showcase_shares_revoked_has_reason"),
@@ -147,6 +163,10 @@ def upgrade() -> None:
         ),
         sa.CheckConstraint(
             "view_count >= 0", name=op.f("ck_showcase_shares_view_count_non_negative")
+        ),
+        sa.CheckConstraint(
+            "render_attempts >= 0 AND hold_attempts >= 0 AND purge_attempts >= 0",
+            name=op.f("ck_showcase_shares_attempts_non_negative"),
         ),
         sa.ForeignKeyConstraint(
             ["user_id"],

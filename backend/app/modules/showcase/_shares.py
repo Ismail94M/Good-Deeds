@@ -3,17 +3,24 @@
 Lock order: the per-member ``showcase_user`` advisory lock (create only), then share rows by id.
 A revoke always sets ``revoked_at`` in the database first; the image move follows after commit
 (``_images.hold_one``), and S6/S7 are neutral from the moment ``revoked_at`` is set.
+
+Public views (S6, S7) never change a share: they re-check live and show the neutral page when
+the share can't be shown, but only the handlers, the sweep, the owner and admins switch shares
+off or ask for renders (SEC6C-L4). The one write a view makes is the owner-only view count
+(Q106). A suspended or blocked account is neutral while it lasts and live again once active;
+only anonymisation switches its shares off.
 """
 
+import logging
 import re
 import secrets
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from urllib.parse import quote
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import record_audit
@@ -21,7 +28,6 @@ from app.core.config import get_settings
 from app.core.db import advisory_xact_lock
 from app.core.errors import AppError, Conflict, Forbidden, NotFound
 from app.core.events import emit
-from app.core.security import keyed_hash
 from app.core.storage import ObjectStorage
 from app.modules.identity import service as identity
 from app.modules.media.service import live_avatar_image
@@ -30,19 +36,17 @@ from app.modules.showcase._content import CardContent
 from app.modules.showcase._limits import ShowcaseConfig
 from app.modules.showcase._selection import Flags, Frozen, Live, freeze, live
 from app.modules.showcase.events import ShowcaseShareCreated, ShowcaseShareRevoked
-from app.modules.showcase.models import ItemKind, RevokeReason, ShowcaseShare, ShowcaseShareItem
+from app.modules.showcase.models import RevokeReason, ShowcaseShare, ShowcaseShareItem
 from app.modules.showcase.schemas import CardItemOut, ShareCreate, ShareOut
 
 # D130: 18 random bytes, URL-safe (24 characters).
 CODE_BYTES = 18
 CODE_PATTERN = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 LIST_LIMIT = 50
-GENERIC_LABELS = {
-    ItemKind.DEED_COUNT: "Verified good deeds",
-    ItemKind.TIER: "Tier",
-    ItemKind.BADGE: "Badge",
-    ItemKind.TITLE: "Kindness Hero title",
-}
+# How long a due render waits while the owner's account is inactive (no attempt is counted).
+INACTIVE_RENDER_WAIT = timedelta(hours=1)
+
+log = logging.getLogger(__name__)
 
 
 def new_code() -> str:
@@ -113,7 +117,8 @@ async def create(
     config: ShowcaseConfig,
     now: datetime,
 ) -> ShowcaseShare:
-    """Create a share and queue its render. The caller commits."""
+    """Create a share and queue its render. The caller commits. ``body.post_text`` is accepted
+    for compatibility and ignored: nothing of it is stored (SEC6C-L9)."""
     if not config.enabled:
         raise disabled()
     if body.consent is not True:
@@ -139,7 +144,6 @@ async def create(
         show_city=flags.show_city,
         show_area=flags.show_area,
         show_profile_link=flags.show_profile_link,
-        post_text_hash=keyed_hash("showcase_post", body.post_text) if body.post_text else None,
         card_version=0,
         render_requested_at=now,
         view_count=0,
@@ -230,10 +234,11 @@ async def recheck(
     session: AsyncSession, share: ShowcaseShare, config: ShowcaseConfig, now: datetime
 ) -> Live:
     """D127 for one live share: switch it off when it must be, or ask for a render when the
-    stored images no longer show exactly the live state. The caller commits."""
-    result = await live(
-        session, share.user_id, await frozen_of(session, share.id), flags_of(share), config
-    )
+    stored images no longer show exactly the live state. An inactive account changes nothing
+    (SEC6C-L4). Never called from a public view. The caller commits."""
+    result = await live_of(session, share, config)
+    if result.inactive:
+        return result
     if result.revoke is not None:
         await revoke(session, share.id, result.revoke, now)
         return result
@@ -250,6 +255,13 @@ async def recheck(
             .execution_options(synchronize_session=False)
         )
     return result
+
+
+async def live_of(session: AsyncSession, share: ShowcaseShare, config: ShowcaseConfig) -> Live:
+    """The re-check result, with no writes."""
+    return await live(
+        session, share.user_id, await frozen_of(session, share.id), flags_of(share), config
+    )
 
 
 async def recheck_user(
@@ -273,17 +285,28 @@ async def recheck_user(
     return off
 
 
-async def revoke_all(
-    session: AsyncSession, user_id: uuid.UUID, reason: RevokeReason, now: datetime
-) -> int:
+async def anonymise(session: AsyncSession, user_id: uuid.UUID, now: datetime) -> int:
+    """Account deletion: switch every share off (``account_inactive``) and scrub the card text
+    of all of them at once, without waiting for the purge (SEC6C-L3). Returns how many were
+    switched off."""
     ids = list(
         await session.scalars(
             select(ShowcaseShare.id)
-            .where(ShowcaseShare.user_id == user_id, ShowcaseShare.revoked_at.is_(None))
+            .where(ShowcaseShare.user_id == user_id)
             .order_by(ShowcaseShare.id)
         )
     )
-    return sum([await revoke(session, share_id, reason, now) for share_id in ids])
+    off = 0
+    for share_id in ids:
+        share = await _lock(session, share_id)
+        if share is None:
+            continue
+        if share.revoked_at is None:
+            _apply_revoke(session, share, RevokeReason.ACCOUNT_INACTIVE, now)
+            off += 1
+        _images.scrub(share)
+    await session.flush()
+    return off
 
 
 async def request_render(
@@ -319,46 +342,86 @@ async def render_one(
         await session.commit()
         return True
     result = await recheck(session, share, config, now)
+    if result.inactive:
+        share.render_retry_at = now + INACTIVE_RENDER_WAIT
+        await session.commit()
+        return True
     if result.content is None:
         await session.commit()
         return True
     content = result.content
-    avatar: bytes | None = None
-    if content.avatar_ref is not None:
-        found = await live_avatar_image(session, share.user_id, storage=storage)
-        if found is None or found[0] != content.avatar_ref:
-            # The picture changed meanwhile: draw initials now; the next re-check asks again.
-            content = replace(content, avatar_ref=None)
-        else:
-            avatar = found[1]
     previous = share.card_version
     version = previous + 1
     try:
+        avatar: bytes | None = None
+        if content.avatar_ref is not None:
+            found = await live_avatar_image(session, share.user_id, storage=storage)
+            if found is None or found[0] != content.avatar_ref:
+                # The picture changed meanwhile: draw initials now; the next re-check asks again.
+                content = replace(content, avatar_ref=None)
+            else:
+                avatar = found[1]
         await _images.upload(storage, share.id, version, content, avatar)
-    except Exception:
-        await session.commit()  # nothing changed yet; releases the row lock
+    except Exception as exc:
+        _render_failed(session, share, config, now, exc)
+        await session.commit()
         return False
     share.card_version = version
     share.rendered_state = content.to_json()
     share.render_requested_at = None
+    share.render_attempts = 0
+    share.render_retry_at = None
     await session.commit()
     if previous:
         await _images.delete_version(storage, share_id, previous)
     return True
 
 
+def _render_failed(
+    session: AsyncSession,
+    share: ShowcaseShare,
+    config: ShowcaseConfig,
+    now: datetime,
+    exc: Exception,
+) -> None:
+    """Count a failed render and wait before the next try; after ``render_max_attempts`` the
+    share is switched off (``render_failed``), so it never blocks the queue (SEC6C-L1)."""
+    share.render_attempts += 1
+    log.warning(
+        "showcase share %s: render failed (%s, attempt %d)",
+        share.id,
+        type(exc).__name__,
+        share.render_attempts,
+    )
+    if share.render_attempts >= config.render_max_attempts:
+        _apply_revoke(session, share, RevokeReason.RENDER_FAILED, now)
+        share.render_retry_at = None
+        log.error("showcase share %s: switched off after repeated render failures", share.id)
+        return
+    share.render_retry_at = now + _images.backoff(share.render_attempts)
+
+
 async def render_due(
     session: AsyncSession, storage: ObjectStorage, config: ShowcaseConfig, now: datetime, batch: int
 ) -> int:
-    """One batch of due renders, oldest request first. Returns how many were attempted."""
+    """One batch of due renders: not waiting out a backoff, fewest failures first, then the
+    oldest request (SEC6C-L1). Returns how many were attempted."""
     ids = list(
         await session.scalars(
             select(ShowcaseShare.id)
             .where(
                 ShowcaseShare.revoked_at.is_(None),
                 ShowcaseShare.render_requested_at.is_not(None),
+                or_(
+                    ShowcaseShare.render_retry_at.is_(None),
+                    ShowcaseShare.render_retry_at <= now,
+                ),
             )
-            .order_by(ShowcaseShare.render_requested_at)
+            .order_by(
+                ShowcaseShare.render_attempts,
+                ShowcaseShare.render_requested_at,
+                ShowcaseShare.id,
+            )
             .limit(batch)
         )
     )
@@ -375,8 +438,8 @@ async def recheck_batch(
     after: uuid.UUID | None,
     batch: int,
 ) -> list[uuid.UUID]:
-    """The hourly sweep: re-check a page of live shares (catches account status changes, which
-    have no event, and counts or tiers that fell). Commits. Returns the ids checked."""
+    """The sweep: re-check a page of live shares (counts or tiers that fell, renamed members,
+    config changes, anything with no event). Commits. Returns the ids checked."""
     stmt = select(ShowcaseShare.id).where(ShowcaseShare.revoked_at.is_(None))
     if after is not None:
         stmt = stmt.where(ShowcaseShare.id > after)
@@ -406,19 +469,17 @@ async def _by_code(session: AsyncSession, code: str) -> ShowcaseShare | None:
 
 async def public_view(
     session: AsyncSession, code: str, config: ShowcaseConfig, now: datetime, *, count_view: bool
-) -> tuple[PublicView | None, uuid.UUID | None]:
-    """The live content of a share, or None for the neutral page. Also returns the id of a share
-    this view just switched off (the caller holds its images after commit). Commits."""
+) -> PublicView | None:
+    """The live content of a share, or None for the neutral page. Changes nothing about the
+    share (SEC6C-L4): only the view count, with ``count_view`` (Q106). Commits."""
     if not config.enabled:
-        return None, None
+        return None
     share = await _by_code(session, code)
     if share is None or share.revoked_at is not None:
-        await session.commit()
-        return None, None
-    result = await recheck(session, share, config, now)
+        return None
+    result = await live_of(session, share, config)
     if result.content is None:
-        await session.commit()
-        return None, share.id
+        return None
     if count_view:
         await session.execute(
             update(ShowcaseShare)
@@ -426,8 +487,8 @@ async def public_view(
             .values(view_count=ShowcaseShare.view_count + 1, last_viewed_at=now)
             .execution_options(synchronize_session=False)
         )
-    await session.commit()
-    return PublicView(share, result.content), None
+        await session.commit()
+    return PublicView(share, result.content)
 
 
 async def card_image(
@@ -438,16 +499,16 @@ async def card_image(
     size: _render.Size,
     config: ShowcaseConfig,
     now: datetime,
-) -> tuple[bytes | None, uuid.UUID | None]:
+) -> bytes | None:
     """S7: the stored card bytes when the URL's version is the current one and the images still
-    show the live state; else None (neutral). Also the id of a share just switched off."""
-    view, revoked = await public_view(session, code, config, now, count_view=False)
+    show the live state; else None (neutral)."""
+    view = await public_view(session, code, config, now, count_view=False)
     if view is None or version is None or version < 1:
-        return None, revoked
+        return None
     share = view.share
     if version != share.card_version or share.rendered_state != view.content.to_json():
-        return None, None
-    return await _images.read_live(storage, share.id, version, size), None
+        return None
+    return await _images.read_live(storage, share.id, version, size)
 
 
 # --------------------------------------------------- S4, S5, admin
@@ -466,13 +527,16 @@ def _stored_items(share: ShowcaseShare, frozen: Sequence[Frozen]) -> list[CardIt
     drawn = state.get("items") or []
     if drawn:
         return [CardItemOut(kind=i["kind"], label=i["label"]) for i in drawn]
-    return [CardItemOut(kind=f.kind.value, label=GENERIC_LABELS[f.kind]) for f in frozen]
+    return [
+        CardItemOut(kind=f.kind.value, label=_images.GENERIC_LABELS[f.kind.value]) for f in frozen
+    ]
 
 
 async def share_out(
     session: AsyncSession, share: ShowcaseShare, config: ShowcaseConfig, now: datetime
 ) -> ShareOut:
-    """The owner's view of a share, re-checked live when it is on (may switch it off)."""
+    """The owner's view of a share, re-checked live when it is on (may switch it off). No
+    storage work: images of a share switched off here are held by the job (SEC6C-M1)."""
     content: CardContent | None = None
     changed = False
     if share.revoked_at is None:
@@ -523,10 +587,21 @@ async def list_own(session: AsyncSession, user_id: uuid.UUID) -> list[ShowcaseSh
     )
 
 
-async def admin_list(session: AsyncSession, handle: str) -> tuple[str, list[ShowcaseShare]]:
+async def admin_list(
+    session: AsyncSession, handle: str, admin_id: uuid.UUID
+) -> tuple[str, list[ShowcaseShare]]:
+    """Every share of a member, for abuse reports; each call is audited (SEC6C-L6). The
+    caller commits."""
     user = await identity.get_user_by_handle(session, handle)
     if user is None:
         raise NotFound("We couldn't find that person.", code="user_not_found")
+    record_audit(
+        session,
+        entity_type="user",
+        entity_id=str(user.id),
+        action="showcase_share.listed",
+        actor_id=admin_id,
+    )
     rows = await session.scalars(
         select(ShowcaseShare)
         .where(ShowcaseShare.user_id == user.id)

@@ -3,6 +3,7 @@ from the member's live avatar variant read through ``media.service``; removing t
 the old card unavailable at once and the next render uses initials."""
 
 import io
+from datetime import UTC, datetime
 
 from httpx import AsyncClient
 from PIL import Image
@@ -12,7 +13,8 @@ from app.core.storage import MemoryStorage
 from app.modules.media import _keys
 from app.modules.media.models import PhotoPurpose, PhotoStatus
 from app.modules.media.service import live_avatar_image, live_avatar_ref
-from app.modules.showcase import _render
+from app.modules.showcase import _render, _shares
+from app.modules.showcase._limits import load_showcase
 from tests.deeds.helpers import make_member
 from tests.media import images
 from tests.media.helpers import fetch, process_all, publish_media, uploaded_photo
@@ -66,6 +68,9 @@ async def test_card_uses_the_live_avatar_and_drops_it_when_removed(
     assert (await client.get(f"/s/{share['code']}/card.png?v=1")).content == (
         _render.neutral_image("og")
     )
+    # No event for the switch: the sweep notices and asks for a render.
+    _, config = await load_showcase(session)
+    await _shares.recheck_batch(session, config, datetime.now(UTC), None, 1000)
     await render(session, storage)
     row = await share_row(session, share["id"])
     assert row.card_version == 2 and row.rendered_state is not None

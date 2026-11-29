@@ -22,4 +22,6 @@ class ShowcaseShareRevoked(DomainEvent):
     event_type = "showcase.share_revoked"
     share_id: uuid.UUID
     user_id: uuid.UUID
-    reason: Literal["member", "award_withdrawn", "account_inactive", "nothing_valid", "admin"]
+    reason: Literal[
+        "member", "award_withdrawn", "account_inactive", "nothing_valid", "admin", "render_failed"
+    ]

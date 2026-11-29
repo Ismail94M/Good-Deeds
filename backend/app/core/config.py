@@ -1,4 +1,5 @@
 from functools import lru_cache
+from ipaddress import IPv4Network, IPv6Network, ip_network
 from typing import Literal
 
 from pydantic import model_validator
@@ -28,6 +29,11 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["http://localhost:5173"]
     # Public URL of the web app; QR codes link to it.
     web_base_url: str = "http://localhost:5173"
+    # Proxies whose X-Forwarded-For is believed (comma-separated addresses or CIDR ranges): the
+    # client IP for per-IP rate limits comes from that header only when the direct peer is one of
+    # these (SEC6C-M2). The same value is passed to uvicorn as --forwarded-allow-ips. Default:
+    # loopback and Docker's private networks (the Vite dev server in docker-compose).
+    trusted_proxies: str = "127.0.0.1,::1,172.16.0.0/12"
 
     # Signing key for JWTs, QR tokens, OTP and device hashes (domain-separated per use).
     secret_key: str = _DEV_SECRET
@@ -69,6 +75,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _refuse_unsafe_production_config(self) -> "Settings":
+        parse_networks(self.trusted_proxies)  # refuse a malformed list in every environment
         if self.is_local:
             return self
         problems = []
@@ -97,6 +104,10 @@ class Settings(BaseSettings):
         return self
 
     @property
+    def trusted_proxy_networks(self) -> tuple[IPv4Network | IPv6Network, ...]:
+        return parse_networks(self.trusted_proxies)
+
+    @property
     def storage_signing_endpoint_url(self) -> str:
         """Endpoint used in URLs signed for browsers."""
         return self.storage_public_endpoint_url or self.storage_endpoint_url
@@ -105,6 +116,12 @@ class Settings(BaseSettings):
     def database_dsn(self) -> str:
         """Plain libpq DSN (no SQLAlchemy driver prefix), used by Procrastinate."""
         return self.database_url.replace("postgresql+psycopg://", "postgresql://", 1)
+
+
+@lru_cache
+def parse_networks(spec: str) -> tuple[IPv4Network | IPv6Network, ...]:
+    """``"127.0.0.1,172.16.0.0/12"`` -> networks. A bad entry fails loudly at startup."""
+    return tuple(ip_network(part.strip(), strict=False) for part in spec.split(",") if part.strip())
 
 
 def parse_rate(spec: str) -> tuple[int, int]:

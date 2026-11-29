@@ -124,7 +124,7 @@ Each milestone is built, tested and reviewed by the product owner before the nex
 - Browser push through Firebase Cloud Messaging (FCM), sent from the existing job worker (PO option 2026-11-21).
 - Other cloud setup carried from earlier milestones as needed.
 
-**M6C LinkedIn Sharing & Achievement Showcase** (PO 2026-11-28, replacing challenges in this slot; design `docs/M6C-DESIGN.md` rev 2, D126–D136, PO answers Q98–Q110). Built on local infrastructure; goes live for members with production hosting (Q99).
+**M6C LinkedIn Sharing & Achievement Showcase** — **Built**, awaiting PO review (2026-11-29; branch `m6c-linkedin`; design `docs/M6C-DESIGN.md` rev 2, D126–D136, PO answers Q98–Q110; security review `docs/M6C-SEC.md`, 0 high, 2 medium, 9 low, all fixed; migration 0035). PO direction 2026-11-28: replaces challenges in this slot. Built on local infrastructure; goes live for members with production hosting (Q99).
 - C1: achievement share cards. The member chooses what to show (verified deed count, tier, badges, Kindness Hero titles; never points or ranks), sees a preview and confirms. This creates a revocable public page with a rich LinkedIn preview and card image, three editable post texts, a download, and "Shared pages" with view counts. The page explains its terms to outsiders.
 - C2: a LinkedIn button in the deed share sheet (the generic preview stays).
 - Later (Q103): direct posting through the LinkedIn API. Not offered (Q104): "Add to Profile".

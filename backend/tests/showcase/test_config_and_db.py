@@ -47,7 +47,8 @@ def _values(**changes: Any) -> dict[str, Any]:
         "allow_avatar": True,
         "revoked_image_retention_days": 7,
         "shareable_title_keys": ["hero"],
-        "card_cache_seconds": 3600,
+        "card_cache_seconds": 300,
+        "render_max_attempts": 5,
     }
     return base | changes
 
@@ -60,6 +61,8 @@ def _values(**changes: Any) -> dict[str, Any]:
         {"max_active_shares": 0},
         {"shareable_title_keys": ["hero", "hero"]},
         {"allow_ranks": True},
+        {"card_cache_seconds": 3600},  # SEC6C-L8: at most 5 minutes
+        {"render_max_attempts": 0},
     ],
 )
 def test_bad_config_is_refused(changes: dict[str, Any]) -> None:

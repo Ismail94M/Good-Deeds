@@ -39,6 +39,8 @@ class ShareableTitle:
     period_month: date
     region_name: str
     label: str
+    # The place on the final board (1 = Kindness Hero); showcase shares first places only.
+    place: int = 1
 
 
 @dataclass(frozen=True)
@@ -52,6 +54,8 @@ class ShareableAwards:
     # The Area (ward) title minimums, for the "Kindness Hero" explanation (D136).
     hero_min_deeds: int
     hero_min_reporters: int
+    # The minimums per level kind (``ward``, ``city``, ...): ``(deeds, distinct reporters)``.
+    hero_minimums: dict[str, tuple[int, int]]
 
 
 async def _config_for(
@@ -111,6 +115,7 @@ async def shareable_awards(
                 label=_labels.title_label(
                     awarded_with, t.level_kind.value, t.title_key, region, t.period_month
                 ),
+                place=t.place,
             )
         )
     ward = next((level for level in config.levels if level.kind == "ward"), None)
@@ -122,4 +127,8 @@ async def shareable_awards(
         titles=tuple(titles),
         hero_min_deeds=ward.min_counted_deeds if ward else 0,
         hero_min_reporters=ward.min_distinct_reporters if ward else 0,
+        hero_minimums={
+            level.kind: (level.min_counted_deeds, level.min_distinct_reporters)
+            for level in config.levels
+        },
     )

@@ -7,7 +7,10 @@ in development, the production proxy later), which forwards the path unchanged, 
 use ``GD_WEB_BASE_URL``.
 
 S1 to S3 need ``OnboardedUser``; S4 and S5 any signed-in member (so anyone can still list and
-switch off their pages). Routers stay thin: limit, call the service, commit, then move images.
+switch off their pages); S5 is owner-only, admins use the admin endpoint, which needs a note
+(SEC6C-L5). Routers stay thin: limit, call the service, commit, then move images. Public views
+never change a share and do no storage writes (SEC6C-L4, M1). S6 and S7 also answer ``HEAD``
+(link-preview bots), which is never counted as a view.
 """
 
 import asyncio
@@ -152,9 +155,7 @@ async def create_share(
 
 
 @router.get("/showcase/shares", response_model=ShareList)
-async def list_shares(
-    user: CurrentUser, session: Session, limiter: Limiter, storage: Storage
-) -> ShareList:
+async def list_shares(user: CurrentUser, session: Session, limiter: Limiter) -> ShareList:
     config = await _read(session, limiter, user.id)
     now = _now()
     shares = [
@@ -162,8 +163,7 @@ async def list_shares(
         for s in await _shares.list_own(session, user.id)
     ]
     await session.commit()
-    # A re-check above may have switched some off: hold their images now (the job also would).
-    await _images.hold_pending(session, storage, now)
+    # A share switched off by the re-check above is held by ``showcase.hold_revoked`` (SEC6C-M1).
     return ShareList(shares=shares, max_active_shares=config.max_active_shares)
 
 
@@ -171,21 +171,10 @@ async def list_shares(
 async def revoke_share(
     share_id: uuid.UUID, user: CurrentUser, session: Session, limiter: Limiter, storage: Storage
 ) -> ShareOut:
-    """S5: the owner switches a share off; an admin may too (audited, reason ``admin``)."""
+    """S5: the owner switches a share off. Anyone else, admins included, gets 404: admins use
+    ``POST /admin/showcase/shares/{id}/revoke`` with a note (SEC6C-L5)."""
     config = await _read(session, limiter, user.id)
     now = _now()
-    if user.role == "admin":
-        share = await session.get(ShowcaseShare, share_id)
-        if share is None:
-            raise NotFound("We couldn't find that shared page.", code="share_not_found")
-        if share.user_id != user.id:
-            await _shares.revoke(
-                session, share_id, RevokeReason.ADMIN, now, admin_id=user.id, note="S5"
-            )
-            await session.commit()
-            await _hold(session, storage, share_id)
-            share = await _shares.owned(session, share_id, share.user_id)
-            return await _shares.share_out(session, share, config, now)
     await _shares.owned(session, share_id, user.id)
     await _shares.revoke(session, share_id, RevokeReason.MEMBER, now)
     await session.commit()
@@ -218,7 +207,8 @@ def _admin_out(handle: str, share: ShowcaseShare) -> AdminShareOut:
 async def admin_list(
     admin: AdminUser, session: Session, user: Annotated[str, Query(min_length=1, max_length=40)]
 ) -> AdminShareList:
-    handle, shares = await _shares.admin_list(session, user)
+    handle, shares = await _shares.admin_list(session, user, admin.id)
+    await session.commit()  # the audit row (SEC6C-L6)
     return AdminShareList(shares=[_admin_out(handle, s) for s in shares])
 
 
@@ -253,9 +243,9 @@ def _too_many_html(robots: str) -> HTMLResponse:
     )
 
 
-@root_router.get("/s/{code}", response_class=HTMLResponse)
+@root_router.api_route("/s/{code}", methods=["GET", "HEAD"], response_class=HTMLResponse)
 async def share_page(
-    code: str, request: Request, session: Session, limiter: Limiter, storage: Storage
+    code: str, request: Request, session: Session, limiter: Limiter
 ) -> HTMLResponse:
     config = await _config(session)
     headers = _page.headers(config.share_page_robots)
@@ -264,8 +254,7 @@ async def share_page(
     except TooManyRequests:
         return _too_many_html(config.share_page_robots)
     now = _now()
-    view, revoked = await _shares.public_view(session, code, config, now, count_view=True)
-    await _hold(session, storage, revoked)
+    view = await _shares.public_view(session, code, config, now, count_view=request.method == "GET")
     base = _shares.base_url()
     if view is None:
         safe_code = code if _shares.valid_code(code) else ""
@@ -282,10 +271,11 @@ async def share_page(
     return HTMLResponse(html, headers=headers)
 
 
-NEUTRAL_CACHE_SECONDS = 300
+# The neutral image never carries a member's content; it is cached less than a live card.
+NEUTRAL_CACHE_SECONDS = 60
 
 
-@root_router.get("/s/{code}/card.png")
+@root_router.api_route("/s/{code}/card.png", methods=["GET", "HEAD"])
 async def card_png(
     code: str,
     request: Request,
@@ -300,8 +290,7 @@ async def card_png(
         await limiter.hit(f"showcase:card:ip:{client_ip(request)}", config.rate_page_ip)
     except TooManyRequests:
         return Response(status_code=429, headers={"Cache-Control": "no-store"})
-    data, revoked = await _shares.card_image(session, storage, code, v, size, config, _now())
-    await _hold(session, storage, revoked)
+    data = await _shares.card_image(session, storage, code, v, size, config, _now())
     common = {"X-Content-Type-Options": "nosniff", "X-Robots-Tag": config.share_page_robots}
     if data is None:
         return Response(

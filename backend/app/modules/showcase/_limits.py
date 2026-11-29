@@ -41,8 +41,11 @@ class ShowcaseConfig(RuntimeConfig):
     # Title keys (``leaderboard`` level titles) that may be shared. "Top 3 in ..." is a rank
     # (Q102), so only Kindness Hero titles are listed by default.
     shareable_title_keys: tuple[str, ...]
-    # ``Cache-Control: max-age`` of a live card image (S7).
-    card_cache_seconds: int = Field(ge=0, le=86_400)
+    # ``Cache-Control: max-age`` of a live card image (S7). At most 5 minutes, so shared caches
+    # stop serving a switched-off card soon after the revoke (SEC6C-L8, Q107).
+    card_cache_seconds: int = Field(ge=0, le=300)
+    # SEC6C-L1: a card that fails this many renders is switched off (``render_failed``).
+    render_max_attempts: int = Field(ge=1, le=100)
 
     @model_validator(mode="after")
     def _valid(self) -> Self:

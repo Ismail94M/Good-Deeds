@@ -2,9 +2,13 @@
 
 - ``render_pending`` (every 5 s): draw due cards (new shares, lowered values, picture changes).
 - ``hold_revoked`` (every 10 s): move switched-off shares' images to ``showcase/held/`` (a
-  revoking request already tries right after its commit; this catches handler revokes and
-  failures).
-- ``recheck_live`` (hourly): re-check every live share (D127), for changes with no event.
+  member's or admin's revoke already tries right after its commit; this catches handler and
+  sweep revokes and failures). Failing shares back off, and the loop stops at the first batch
+  with failures (SEC6C-M1).
+- ``recheck_live`` (every 10 minutes): re-check every live share (D127), for changes with no
+  event (renamed members, config changes, counts or tiers that fell). Public views never
+  change a share (SEC6C-L4), so this is what asks for those re-renders.
+- Renders and purges back off per share and go fewest-failures first (SEC6C-L1, L2).
 - ``purge_revoked_images`` (daily): delete held images after ``revoked_image_retention_days``,
   verify with HEAD and record ``images_purged_at`` (Q107).
 """
@@ -55,7 +59,7 @@ async def hold_revoked(timestamp: int) -> int:
             return total
 
 
-@job_app.periodic(cron="23 * * * *", periodic_id="showcase_recheck_live")
+@job_app.periodic(cron="*/10 * * * *", periodic_id="showcase_recheck_live")
 @job_app.task(name="showcase.recheck_live", queue="showcase", queueing_lock="showcase_recheck_live")
 async def recheck_live(timestamp: int) -> int:
     total = 0

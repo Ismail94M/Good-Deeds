@@ -150,7 +150,7 @@ async def test_card_image_versions_and_neutral_image(
     resp = await client.get(f"/s/{code}/card.png?v=1")
     assert resp.status_code == 200 and resp.headers["content-type"] == "image/png"
     assert resp.content != neutral
-    assert resp.headers["cache-control"] == "public, max-age=3600"
+    assert resp.headers["cache-control"] == "public, max-age=300"  # SEC6C-L8
     with Image.open(io.BytesIO(resp.content)) as img:
         assert img.size == (1200, 627)
     square = await client.get(f"/s/{code}/card.png?v=1&size=square")
@@ -250,7 +250,10 @@ async def test_hold_job_retries_a_failed_move(
     # Neutral at once all the same.
     assert "no longer available" in (await client.get(f"/s/{share['code']}")).text
     monkeypatch.undo()
-    assert await hold(session, storage) == 1
+    # The failure backs off (SEC6C-M1): nothing is tried again before the retry time.
+    assert row.hold_attempts == 1 and row.hold_retry_at is not None
+    assert await hold(session, storage) == 0
+    assert await _images.hold_pending(session, storage, row.hold_retry_at) == 1
     assert (await share_row(session, share["id"])).images_held_at is not None
 
 

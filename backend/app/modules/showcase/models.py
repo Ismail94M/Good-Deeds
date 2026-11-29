@@ -1,7 +1,7 @@
 """Showcase tables (docs/M6C-DESIGN.md §4, D127, D130, D135; migration 0035).
 
-- ``showcase_shares``: one row per share. The suggested post text is never stored, only its
-  keyed hash. ``card_version`` is the version of the card images in ``showcase/live/`` (0 while
+- ``showcase_shares``: one row per share. Nothing of the suggested post text is stored
+  (SEC6C-L9). ``card_version`` is the version of the card images in ``showcase/live/`` (0 while
   the first render is pending); ``rendered_state`` is exactly what those images show, so a view
   can tell whether they still match the live re-check (D127). ``render_requested_at`` is set
   while a (re-)render is due. A revoke sets ``revoked_at`` and ``revoked_reason`` (and
@@ -54,6 +54,8 @@ class RevokeReason(StrEnum):
     ACCOUNT_INACTIVE = "account_inactive"
     NOTHING_VALID = "nothing_valid"
     ADMIN = "admin"
+    # SEC6C-L1: the card could not be drawn after ``render_max_attempts`` tries.
+    RENDER_FAILED = "render_failed"
 
 
 class ItemKind(StrEnum):
@@ -87,6 +89,10 @@ class ShowcaseShare(Base):
             "(card_version = 0) = (rendered_state IS NULL)", name="rendered_state_iff_version"
         ),
         CheckConstraint("view_count >= 0", name="view_count_non_negative"),
+        CheckConstraint(
+            "render_attempts >= 0 AND hold_attempts >= 0 AND purge_attempts >= 0",
+            name="attempts_non_negative",
+        ),
         Index("ix_showcase_shares_user_created", "user_id", text("created_at DESC")),
         Index(
             "ix_showcase_shares_render_due",
@@ -125,11 +131,17 @@ class ShowcaseShare(Base):
     show_city: Mapped[bool] = mapped_column(Boolean)
     show_area: Mapped[bool] = mapped_column(Boolean)
     show_profile_link: Mapped[bool] = mapped_column(Boolean)
-    post_text_hash: Mapped[str | None] = mapped_column(String(64))
     card_version: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
     rendered_state: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     render_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     view_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    # Backoff for the background work (SEC6C-M1, L1, L2): failures so far and when to try again.
+    render_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    render_retry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    hold_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    hold_retry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    purge_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    purge_retry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_viewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 

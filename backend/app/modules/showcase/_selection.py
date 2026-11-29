@@ -4,7 +4,7 @@ Shareable now: the counted verified-deed count (when at least 1), the public tie
 revoked and Kindness Hero titles (finalised months only, keys in ``shareable_title_keys``). Ranks
 and points are never items.
 
-The live re-check (every view, every render, the handlers and the hourly sweep) compares each
+The live re-check (every view, every render, the handlers and the 10-minute sweep) compares each
 frozen item with the live value and may only lower or drop it:
 
 - deed count: the smaller of the frozen and live counts; dropped at 0;
@@ -12,8 +12,11 @@ frozen item with the live value and may only lower or drop it:
 - badge or title: if it was withdrawn (revoked, or no longer the member's), the whole share is
   switched off with ``award_withdrawn`` (PO Q107: the same policy as a member switching off);
   a title whose key is no longer shareable by config is dropped;
-- an inactive account switches the share off (``account_inactive``), and a share left with no
-  items is switched off (``nothing_valid``).
+- a suspended or blocked account makes the share neutral while it lasts, without switching it
+  off (SEC6C-L4); only account deletion does (``account_inactive``, in the handler);
+- a share left with no items is switched off (``nothing_valid``).
+
+Only first places are shareable titles, whatever the config says (SEC6C-L7, Q102).
 """
 
 import uuid
@@ -68,6 +71,8 @@ class Live:
     revoke: RevokeReason | None
     # Some frozen item is lowered or dropped now.
     changed: bool = False
+    # The owner's account is suspended or blocked: neutral for now, nothing to change.
+    inactive: bool = False
 
 
 def deed_count_label(n: int) -> str:
@@ -93,7 +98,9 @@ def _shareable_titles(
     awards: ShareableAwards, config: ShowcaseConfig
 ) -> dict[uuid.UUID, tuple[str, str]]:
     keys = set(config.shareable_title_keys)
-    return {t.id: (t.title_key, t.label) for t in awards.titles if t.title_key in keys}
+    return {
+        t.id: (t.title_key, t.label) for t in awards.titles if t.title_key in keys and t.place == 1
+    }
 
 
 async def options(
@@ -133,7 +140,7 @@ async def options(
                 level=t.level_kind,
             )
             for t in awards.titles
-            if t.title_key in keys
+            if t.title_key in keys and t.place == 1
         ],
         has_avatar=await live_avatar_ref(session, user_id) is not None,
         allow_avatar=config.allow_avatar,
@@ -240,7 +247,7 @@ async def live(
     """The re-check (D127): what the share may show now, or why it must be switched off."""
     user = await identity.get_user(session, user_id)
     if user is None or not await identity.is_active(session, user_id):
-        return Live(None, RevokeReason.ACCOUNT_INACTIVE)
+        return Live(None, None, inactive=True)
     awards = await shareable_awards(session, user_id)
     badges = {b.id: b.label for b in awards.badges}
     all_titles = {t.id for t in awards.titles}
@@ -320,18 +327,48 @@ def _plural(n: int, one: str, many: str) -> str:
     return f"{n} {one if n == 1 else many}"
 
 
-def hero_text(min_deeds: int, min_reporters: int) -> str:
-    text = "Awarded to the top member for verified good deeds in an area for a completed month"
+_PLACE_WORDS = {"ward": "an area", "city": "a city", "state": "a state", "country": "the country"}
+
+
+def _minimum_text(min_deeds: int, min_reporters: int) -> str | None:
     if min_deeds > 0 and min_reporters > 0:
         deeds_part = _plural(min_deeds, "deed", "deeds")
         people = _plural(min_reporters, "person", "different people")
-        return f"{text} (at least {deeds_part} confirmed by at least {people})."
+        return f"at least {deeds_part} confirmed by at least {people}"
     if min_deeds > 0:
-        return f"{text} (at least {_plural(min_deeds, 'deed', 'deeds')})."
-    return f"{text}."
+        return f"at least {_plural(min_deeds, 'deed', 'deeds')}"
+    return None
 
 
-def explanations(kinds: set[str], awards: ShareableAwards) -> list[Explanation]:
+def hero_text(
+    min_deeds: int,
+    min_reporters: int,
+    *,
+    levels: Sequence[str] = ("ward",),
+    minimums: dict[str, tuple[int, int]] | None = None,
+) -> str:
+    """The Kindness Hero line for the levels of the titles on the card (SEC6C note a): "in an
+    area", "in a city", or "in an area or city", with each level's configured minimums."""
+    kinds = [k for k in ("ward", "city", "state", "country") if k in set(levels)] or ["ward"]
+    where = " or ".join(_PLACE_WORDS[k] for k in kinds)
+    where = where.replace(" or a ", " or ").replace(" or the ", " or ")
+    text = f"Awarded to the top member for verified good deeds in {where} for a completed month"
+    table = minimums or {"ward": (min_deeds, min_reporters)}
+    parts = [
+        (k, found) for k in kinds if (found := _minimum_text(*table.get(k, (0, 0)))) is not None
+    ]
+    if not parts:
+        return f"{text}."
+    if len(kinds) == 1:
+        return f"{text} ({parts[0][1]})."
+    names = {"ward": "Area", "city": "City", "state": "State", "country": "Country"}
+    listed = "; ".join(f"{names[k]} titles need {found}" for k, found in parts)
+    return f"{text} ({listed})."
+
+
+def explanations(
+    kinds: set[str], awards: ShareableAwards, title_levels: Sequence[str] = ()
+) -> list[Explanation]:
     """D136: one line per term on the card, only for terms present; "Who verifies" always."""
     out: list[Explanation] = []
     if ItemKind.DEED_COUNT in kinds:
@@ -343,7 +380,12 @@ def explanations(kinds: set[str], awards: ShareableAwards) -> list[Explanation]:
         out.append(
             Explanation(
                 term="Kindness Hero",
-                text=hero_text(awards.hero_min_deeds, awards.hero_min_reporters),
+                text=hero_text(
+                    awards.hero_min_deeds,
+                    awards.hero_min_reporters,
+                    levels=title_levels or ("ward",),
+                    minimums=awards.hero_minimums,
+                ),
             )
         )
     if ItemKind.BADGE in kinds:
@@ -355,7 +397,10 @@ def explanations(kinds: set[str], awards: ShareableAwards) -> list[Explanation]:
 async def explain(
     session: AsyncSession, user_id: uuid.UUID, content: CardContent
 ) -> list[Explanation]:
-    return explanations(content.kinds, await shareable_awards(session, user_id))
+    awards = await shareable_awards(session, user_id)
+    level_of = {str(t.id): t.level_kind for t in awards.titles}
+    levels = [level_of[i.ref] for i in content.items if i.kind == "title" and i.ref in level_of]
+    return explanations(content.kinds, awards, levels)
 
 
 MAX_DESCRIPTION = 300

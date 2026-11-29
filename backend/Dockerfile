@@ -21,4 +21,6 @@ RUN uv sync --frozen --no-dev
 COPY . .
 
 EXPOSE 8000
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# --proxy-headers/--forwarded-allow-ips with the same list the app trusts (GD_TRUSTED_PROXIES,
+# SEC6C-M2): behind the production proxy, set it to that proxy's address.
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips \"${GD_TRUSTED_PROXIES:-127.0.0.1,::1,172.16.0.0/12}\""]

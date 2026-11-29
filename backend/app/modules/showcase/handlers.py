@@ -7,8 +7,9 @@ for a re-render. No notifications are sent (§6).
 
 From scoring it hears only ``AwardWithdrawn``, the member-safe twin of ``HeroTitleRevoked`` and
 ``BadgeRevoked`` (no case data, D104/D112). Identity has no account-status event yet (suspensions
-are set directly); the hourly ``showcase.recheck_live`` sweep and every view cover them, and
-``UserAnonymised`` (account deletion) switches every share off.
+are set directly): a suspended or blocked owner's pages are neutral at view time without being
+switched off, and come back when the account is active again (SEC6C-L4). ``UserAnonymised``
+(account deletion) switches every share off and scrubs the card text at once (SEC6C-L3).
 """
 
 import uuid
@@ -23,7 +24,6 @@ from app.modules.media.service import AvatarChanged
 from app.modules.scoring.service import AwardWithdrawn
 from app.modules.showcase import _shares
 from app.modules.showcase._limits import load_showcase
-from app.modules.showcase.models import RevokeReason
 
 
 def _now() -> datetime:
@@ -45,7 +45,7 @@ async def on_avatar_changed(session: AsyncSession, event: AvatarChanged) -> None
 
 @subscribe(UserAnonymised)
 async def on_user_anonymised(session: AsyncSession, event: UserAnonymised) -> None:
-    await _shares.revoke_all(session, event.user_id, RevokeReason.ACCOUNT_INACTIVE, _now())
+    await _shares.anonymise(session, event.user_id, _now())
 
 
 async def _doer_changed(session: AsyncSession, doer_id: uuid.UUID | None) -> None:

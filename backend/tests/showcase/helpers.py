@@ -19,7 +19,7 @@ from app.modules.showcase._limits import ShowcaseConfig, load_showcase
 from app.modules.showcase.models import ShowcaseShare
 from tests.deeds.helpers import Member
 from tests.feed.helpers import verified_deed
-from tests.scoring.board_helpers import ward
+from tests.scoring.board_helpers import city, ward
 
 SHOWCASE = "app.modules.showcase."
 CODE_IN_PAGE = re.compile(r"/s/([A-Za-z0-9_-]+)")
@@ -53,10 +53,14 @@ async def give_title(
     key: str = "hero",
     month: date = date(2026, 10, 1),
     place: int = 1,
+    level: TitleLevel = TitleLevel.WARD,
 ) -> uuid.UUID:
-    """A final-month Area title (with the final snapshot it comes from)."""
+    """A final-month Area (or City) title, with the final snapshot it comes from."""
     version, _ = await load_leaderboard(session)
-    region = await ward(session, f"SC{next(_codes)}")
+    if level == TitleLevel.CITY:
+        region = await city(session)
+    else:
+        region = await ward(session, f"SC{next(_codes)}")
     snapshot = LeaderboardSnapshot(
         id=uuid.uuid4(),
         region_id=region,
@@ -71,7 +75,7 @@ async def give_title(
         id=uuid.uuid4(),
         period_month=month,
         region_id=region,
-        level_kind=TitleLevel.WARD,
+        level_kind=level,
         place=place,
         title_key=key,
         user_id=member.user_id,

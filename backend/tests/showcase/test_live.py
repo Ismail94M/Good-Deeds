@@ -94,10 +94,15 @@ async def test_count_falling_to_zero_switches_a_count_only_share_off(
     await withdraw_directly(session, only)
     await session.commit()
 
+    # The view is neutral at once but changes nothing (SEC6C-L4) ...
     assert "no longer available" in await _page(client, share["code"])
+    assert (await share_row(session, share["id"])).revoked_at is None
+    # ... the sweep (or a deed handler) switches it off, and the job holds the images.
+    _, config = await load_showcase(session)
+    await _shares.recheck_batch(session, config, datetime.now(UTC), None, 1000)
     row = await share_row(session, share["id"])
     assert row.revoked_reason == RevokeReason.NOTHING_VALID
-    assert row.images_held_at is not None  # held right after the view
+    assert await _images.hold_pending(session, storage, datetime.now(UTC)) >= 1
     assert _images.held_key(row.id, 1, "og") in storage.objects
 
 
@@ -176,7 +181,7 @@ async def test_award_withdrawn_switches_off_only_shares_showing_it(
     assert "no longer available" not in await _page(client, without["code"])
 
 
-async def test_a_revoked_title_is_caught_on_view_before_any_handler(
+async def test_a_revoked_title_is_neutral_on_view_before_any_handler(
     client: AsyncClient, session: AsyncSession, storage: MemoryStorage
 ) -> None:
     me = await make_member(session)
@@ -192,6 +197,18 @@ async def test_a_revoked_title_is_caught_on_view_before_any_handler(
     await session.commit()
     page = await _page(client, share["code"])
     assert "no longer available" in page and "Kindness Hero" not in page
+    assert (await share_row(session, share["id"])).revoked_at is None  # views change nothing
+    await run_showcase(
+        session,
+        AwardWithdrawn(
+            user_id=me.user_id,
+            award="title",
+            period_month=row.period_month,
+            level_kind="ward",
+            region_id=row.region_id,
+            title_key="hero",
+        ),
+    )
     assert (await share_row(session, share["id"])).revoked_reason == RevokeReason.AWARD_WITHDRAWN
 
 
@@ -209,9 +226,11 @@ async def test_title_key_no_longer_shareable_is_dropped_not_revoked(
     assert (await share_row(session, share["id"])).revoked_at is None
 
 
-async def test_inactive_account_shows_the_neutral_page_and_switches_off(
+async def test_inactive_account_is_neutral_without_switching_off(
     client: AsyncClient, session: AsyncSession, storage: MemoryStorage
 ) -> None:
+    """SEC6C-L4: a suspension makes the page and the image neutral while it lasts; nothing is
+    switched off, and the share is live again once the account is active."""
     me = await make_member(session)
     share = await create(client, me, [{"kind": "tier"}])
     await render(session, storage)
@@ -220,11 +239,20 @@ async def test_inactive_account_shows_the_neutral_page_and_switches_off(
     user.status = UserStatus.SUSPENDED
     await session.commit()
     assert "no longer available" in await _page(client, share["code"])
-    assert (await share_row(session, share["id"])).revoked_reason == (RevokeReason.ACCOUNT_INACTIVE)
+    assert (await client.get(f"/s/{share['code']}/card.png?v=1")).content == (
+        _render.neutral_image("og")
+    )
+    assert (await share_row(session, share["id"])).revoked_at is None
+    user.status = UserStatus.ACTIVE
+    await session.commit()
+    assert "Seed tier" in await _page(client, share["code"])
+    assert (await client.get(f"/s/{share['code']}/card.png?v=1")).content != (
+        _render.neutral_image("og")
+    )
 
 
-async def test_hourly_sweep_catches_status_changes_without_a_view(
-    client: AsyncClient, session: AsyncSession
+async def test_sweep_and_renders_leave_an_inactive_account_alone(
+    client: AsyncClient, session: AsyncSession, storage: MemoryStorage
 ) -> None:
     me = await make_member(session)
     share = await create(client, me, [{"kind": "tier"}])
@@ -235,7 +263,11 @@ async def test_hourly_sweep_catches_status_changes_without_a_view(
     _, config = await load_showcase(session)
     checked = await _shares.recheck_batch(session, config, datetime.now(UTC), None, 1000)
     assert uuid.UUID(share["id"]) in checked
-    assert (await share_row(session, share["id"])).revoked_reason == (RevokeReason.ACCOUNT_INACTIVE)
+    assert await render(session, storage) == 1
+    row = await share_row(session, share["id"])
+    assert row.revoked_at is None and row.card_version == 0
+    # The render waits (no failure counted) until the account is active again.
+    assert row.render_attempts == 0 and row.render_retry_at is not None
 
 
 async def test_account_deletion_switches_every_share_off(

@@ -16,7 +16,12 @@ from app.core.audit import AuditLog
 from app.core.events import OutboxEvent
 from app.core.storage import MemoryStorage
 from app.modules.scoring.models import UserBadge
-from app.modules.showcase.models import ItemKind, RevokeReason, ShowcaseShareItem
+from app.modules.showcase.models import (
+    ItemKind,
+    RevokeReason,
+    ShowcaseShare,
+    ShowcaseShareItem,
+)
 from tests.deeds.helpers import Member, make_member, members
 from tests.fraud.review_helpers import admin
 from tests.showcase.helpers import (
@@ -232,7 +237,9 @@ async def test_create_stores_the_frozen_selection_and_an_unguessable_code(
     ]
     share = await share_row(session, data["id"])
     assert share.consent_at is not None and share.render_requested_at is not None
-    assert share.post_text_hash is not None and "Proud" not in share.post_text_hash
+    # SEC6C-L9: post_text is accepted and ignored; nothing of it is stored anywhere.
+    assert not hasattr(share, "post_text_hash")
+    assert "Proud" not in str([getattr(share, c.key) for c in ShowcaseShare.__table__.columns])
     assert (share.show_name, share.show_avatar, share.show_city, share.show_area) == (
         True,
         False,
@@ -396,18 +403,19 @@ async def test_admin_list_and_audited_revoke(
     assert "admin" not in str(mine)
 
 
-async def test_admin_can_also_use_s5(
+async def test_s5_is_owner_only_even_for_admins(
     client: AsyncClient, session: AsyncSession, storage: MemoryStorage
 ) -> None:
+    """SEC6C-L5: admins switch other members' pages off only through the admin endpoint,
+    which needs a note."""
     me = await make_member(session)
     boss = await admin(session)
     await session.commit()
     share = await _tier_share(client, me)
     resp = await client.post(f"/api/showcase/shares/{share['id']}/revoke", headers=boss.headers)
-    assert resp.status_code == 200
-    row = await share_row(session, share["id"])
-    assert row.revoked_reason == RevokeReason.ADMIN and row.revoked_by == boss.user_id
-    assert await hold(session, storage) == 0  # already held by the request
+    assert resp.status_code == 404
+    assert (await share_row(session, share["id"])).revoked_at is None
+    assert await hold(session, storage) == 0
 
 
 async def _tier_share(client: AsyncClient, member: Member) -> dict[str, str]:
