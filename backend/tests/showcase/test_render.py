@@ -5,7 +5,7 @@ import hashlib
 import io
 
 import pytest
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, features
 
 from app.modules.showcase import _fonts, _render
 from app.modules.showcase._content import TONES, CardContent, Item, initials, tone_for
@@ -164,3 +164,27 @@ def test_the_brand_mark_is_the_app_heart_logo() -> None:
     assert card.getpixel((88 + 4, 108 - 18)) == blue
     neutral = _open(_render.neutral_image("og")).convert("RGB")
     assert blue in {c for _, c in neutral.getcolors(maxcolors=100_000) or []}
+
+
+def test_card_text_is_one_line_without_control_characters() -> None:
+    # Raqm's layout fails on control characters; a name with one must not crash rendering.
+    assert _fonts.single_line("Ahmed\nKhan\tA\r") == "Ahmed Khan A "
+    assert _fonts.single_line("a\x00\x07\x1b\x7f\x85b") == "a b"
+    assert _fonts.single_line("प्रिया ‍") == "प्रिया ‍"  # joiners are kept
+    assert "".join(p for _, p in _fonts.runs("x\x01y")) == "xy"
+
+
+@pytest.mark.skipif(not features.check("raqm"), reason="needs Raqm (FriBiDi)")
+def test_raqm_renders_names_with_control_characters() -> None:
+    content = CardContent(
+        name="Ahmed\nKhan\x01",
+        tone=0,
+        avatar_ref=None,
+        city="Bengaluru\t",
+        area="Indiranagar",
+        handle="h",
+        items=(Item("deed_count", None, "2", "2 verified good deeds"),),
+    )
+    for size in ("og", "square"):
+        with Image.open(io.BytesIO(_render.render_card(content, None, size))) as img:
+            assert img.size == _render.SIZES[size]

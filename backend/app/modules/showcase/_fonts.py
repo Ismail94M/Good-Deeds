@@ -10,6 +10,7 @@ FriBiDi at runtime; the backend image installs it. Without it Pillow falls back 
 which draws every glyph but may not join them correctly.
 """
 
+import unicodedata
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -64,12 +65,23 @@ def script_of(char: str) -> Script | None:
     return "latin"
 
 
+def single_line(text: str) -> str:
+    """Card text is one line: whitespace controls (newline, tab, ...) become spaces and other
+    control characters are dropped. Raqm's layout fails on control characters, which would
+    crash the render job for a name containing one."""
+    return "".join(
+        " " if char.isspace() else char
+        for char in text
+        if char.isspace() or unicodedata.category(char) != "Cc"
+    )
+
+
 def runs(text: str) -> list[tuple[Script, str]]:
-    """Split ``text`` into ``(script, piece)`` runs. Neutral characters join the run before them
-    (or the first run, at the start)."""
+    """Split ``text`` into ``(script, piece)`` runs, after :func:`single_line`. Neutral
+    characters join the run before them (or the first run, at the start)."""
     out: list[tuple[Script, str]] = []
     pending = ""
-    for char in text:
+    for char in single_line(text):
         script = script_of(char)
         if script is None:
             if out:
