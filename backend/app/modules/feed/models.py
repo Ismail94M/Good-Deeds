@@ -80,6 +80,8 @@ class ShareTarget(StrEnum):
     WHATSAPP = "whatsapp"
     COPY_LINK = "copy_link"
     WEB_SHARE = "web_share"
+    # M6C D131: LinkedIn's share link (migration 0035).
+    LINKEDIN = "linkedin"
 
 
 class TopPeriod(StrEnum):

@@ -53,6 +53,8 @@ __all__ = [
     "admin_photo_urls",
     "admin_signed",
     "avatar_urls",
+    "live_avatar_image",  # showcase draws the opted-in picture into a share card (M6C Q101)
+    "live_avatar_ref",  # showcase re-renders a card when the picture changes (M6C D127)
     "public_photos",
     "sign_avatar",
     "sign_variants",
@@ -269,3 +271,56 @@ async def avatar_urls(
             continue
         result[ref] = sign_avatar(store, limits, _keys.variant_keys_of(photo.variant_keys), now=now)
     return result
+
+
+# --------------------------------------------------- share cards (M6C D129, Q101)
+
+# A profile picture's largest variant is 512 px WebP; anything bigger is refused.
+MAX_AVATAR_IMAGE_BYTES = 2 * 1024 * 1024
+
+
+async def _live_avatar(session: AsyncSession, user_id: uuid.UUID) -> tuple[Photo, int] | None:
+    """The user's live picture and its version, while pictures are on and the account active."""
+    _, limits = await load_limits(session)
+    if not limits.avatars_enabled or not await identity.is_active(session, user_id):
+        return None
+    photo = await session.scalar(
+        select(Photo).where(
+            Photo.uploader_user_id == user_id,
+            Photo.purpose == PhotoPurpose.AVATAR,
+            Photo.status == PhotoStatus.READY,
+            Photo.takedown == PhotoTakedown.NONE,
+        )
+    )
+    if photo is None:
+        return None
+    version = live_avatar_version(photo)
+    return None if version is None else (photo, version)
+
+
+async def live_avatar_ref(session: AsyncSession, user_id: uuid.UUID) -> str | None:
+    """The reference of the user's live picture, or None (no picture, taken down, moving,
+    pictures switched off, or the account isn't active). Read from media itself, so it is right
+    even before identity has stored the latest ``AvatarChanged``."""
+    found = await _live_avatar(session, user_id)
+    return None if found is None else _keys.avatar_ref(found[0].id, found[1])
+
+
+async def live_avatar_image(
+    session: AsyncSession, user_id: uuid.UUID, *, storage: ObjectStorage
+) -> tuple[str, bytes] | None:
+    """``(reference, bytes)`` of the largest variant (WebP) of the user's live picture, for
+    drawing into a share card on the server. Never a URL: the picture leaves only inside the
+    rendered card (M6C Q101). None when there is no live picture or it can't be read."""
+    found = await _live_avatar(session, user_id)
+    if found is None:
+        return None
+    photo, version = found
+    key = _keys.variant_keys_of(photo.variant_keys).get(AVATAR_LG)
+    if key is None:
+        return None
+    try:
+        data = await storage.get_bytes(key, MAX_AVATAR_IMAGE_BYTES)
+    except Exception:
+        return None
+    return _keys.avatar_ref(photo.id, version), data

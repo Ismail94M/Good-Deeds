@@ -90,6 +90,7 @@ __all__ = [
     "same_act_group_view",
     "scoring_inputs",
     "self_log_owner",
+    "verified_deed_count",
     "verified_edges",
     "withdraw_window_hours",
 ]
@@ -372,6 +373,22 @@ async def content_as_of(
             if field in revision.old_values:
                 values[field] = revision.old_values[field]
     return DeedContent(category=values["category"], description=values["description"])
+
+
+async def verified_deed_count(session: AsyncSession, user_id: uuid.UUID) -> int:
+    """The public profile count (M6C showcase, D127): the user's **counted** verified deeds as
+    doer, the same number ``GET /users/{handle}/deed-counts`` shows (D15). Read live, so a
+    withdrawn or rejected deed falls out at once."""
+    count = await session.scalar(
+        select(func.count())
+        .select_from(Deed)
+        .where(
+            Deed.doer_user_id == user_id,
+            Deed.status == DeedStatus.VERIFIED,
+            Deed.counts_for_points.is_(True),
+        )
+    )
+    return int(count or 0)
 
 
 async def withdraw_window_hours(session: AsyncSession) -> int:

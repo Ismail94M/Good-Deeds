@@ -1,5 +1,6 @@
 """Scoring public interface (docs/M4-DESIGN.md §3.1), for M5 (fraud review), M6
-(notifications) and M8 (prizes). Other modules may import only this file from scoring.
+(notifications), M6C (showcase: ``shareable_awards``) and M8 (prizes). Other modules may import
+only this file from scoring.
 
 Points here are internal values: callers must not put them in a public response (D69).
 """
@@ -14,6 +15,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.scoring import _badges
 from app.modules.scoring._limits import Tier
+from app.modules.scoring._showcase import (
+    ShareableAwards,
+    ShareableBadge,
+    ShareableTitle,
+    shareable_awards,
+)
 from app.modules.scoring.events import (
     AwardWithdrawn,
     BadgeAwarded,
@@ -52,12 +59,16 @@ __all__ = [
     "PointsChanged",
     "PointsOverridden",
     "ReporterConcentrationExceeded",
+    "ShareableAwards",
+    "ShareableBadge",
+    "ShareableTitle",
     "Tier",
     "TitleView",
     "active_entries",
     "badges_for",
     "doer_points",
     "final_snapshot",
+    "shareable_awards",
     "tier_for",
     "titles_for",
 ]

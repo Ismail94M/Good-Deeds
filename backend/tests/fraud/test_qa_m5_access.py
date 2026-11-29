@@ -50,6 +50,11 @@ OLDER_ADMIN = {
     ("GET", "/api/admin/scoring/deeds/{deed_id}"),
     ("GET", "/api/admin/scoring/months/{month}"),
 }
+# Admin endpoints added after M5 (M6C showcase: list and revoke share pages; AdminUser).
+LATER_ADMIN = {
+    ("GET", "/api/admin/showcase/shares"),
+    ("POST", "/api/admin/showcase/shares/{share_id}/revoke"),
+}
 # Every admin endpoint M5 adds (§3.3 #1 to #12, §3.4 #13 to #18).
 M5_ADMIN = {
     ("GET", "/api/admin/fraud/options"),
@@ -106,7 +111,7 @@ def _fill(path: str, values: dict[str, str]) -> str | None:
 
 def test_the_m5_admin_endpoint_list_is_complete() -> None:
     admin_routes = {r for r in _routes() if r[1].startswith("/api/admin")}
-    assert admin_routes - OLDER_ADMIN == M5_ADMIN
+    assert admin_routes - OLDER_ADMIN - LATER_ADMIN == M5_ADMIN
 
 
 async def test_every_m5_admin_endpoint_refuses_members_and_moderators(

@@ -17,6 +17,9 @@ export default defineConfig({
     watch: process.env.VITE_USE_POLLING ? { usePolling: true, interval: 300 } : undefined,
     proxy: {
       '/api': { target: apiTarget, changeOrigin: true },
+      // M6C D128: the API serves the public share page `/s/{code}` and `/s/{code}/card.png`
+      // (no rewrite). A regex key, so `/settings`, `/scan/...` and other app routes stay here.
+      '^/s/': { target: apiTarget, changeOrigin: true },
     },
   },
   test: {

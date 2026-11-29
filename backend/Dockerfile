@@ -2,6 +2,12 @@ FROM python:3.12-slim
 
 COPY --from=ghcr.io/astral-sh/uv:0.13.7 /uv /usr/local/bin/uv
 
+# M6C share cards (D129, Q110): FriBiDi lets Pillow's bundled Raqm shape Indian scripts
+# (conjuncts, vowel signs) when drawing names with the Noto fonts.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libfribidi0 \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \

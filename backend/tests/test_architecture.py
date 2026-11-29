@@ -363,7 +363,7 @@ DEEDS_FROM_FRAUD = ("deeds/handlers.py", frozenset({"FlagDecisionFinal"}))
 NOTIFICATIONS_FROM_FRAUD = frozenset({"MemberReviewUpdate", "ReviewsSeen"})
 # Feature modules that exist now or may later, even if a test tree lacks them.
 KNOWN_MODULES = frozenset(
-    {"identity", "deeds", "media", "feed", "scoring", "fraud", "notifications"}
+    {"identity", "deeds", "media", "feed", "scoring", "fraud", "notifications", "showcase"}
 )
 
 Imported = tuple[str, tuple[str, ...]]
@@ -823,3 +823,114 @@ def test_notifications_rules_pass_without_the_package(tmp_path: Path) -> None:
     assert _notifications_imports_violations(app_dir) == []
     assert _who_imports_notifications_violations(app_dir) == []
     assert _identity_media_violations(app_dir) == []
+
+
+# --- M6C: what showcase may import, who may import it, and what it may hear ---
+# (docs/M6C-DESIGN.md D126)
+
+SHOWCASE = "app.modules.showcase"
+# showcase may read these modules' service.py (anything in it).
+SHOWCASE_SERVICE_DEPS = frozenset({"deeds", "identity"})
+# From these modules' service.py, only the named reads and event classes. Never feed, fraud or
+# notifications, and never the case-carrying revoke events (it hears AwardWithdrawn instead).
+SHOWCASE_NAMED: dict[str, frozenset[str]] = {
+    "scoring": frozenset({"AwardWithdrawn", "ShareableAwards", "shareable_awards"}),
+    "media": frozenset({"AvatarChanged", "live_avatar_ref", "live_avatar_image"}),
+}
+SHOWCASE_EVENTS = frozenset(
+    {
+        "scoring.award_withdrawn",
+        "media.avatar_changed",
+        "identity.user_anonymised",
+        "deeds.deed_withdrawn",
+        "deeds.deed_rejected",
+        "deeds.counts_for_points_changed",
+    }
+)
+
+
+def _showcase_imports_violations(app_dir: Path) -> list[str]:
+    package = app_dir / "modules" / "showcase"
+    if not package.is_dir():
+        return []
+    problems: list[str] = []
+    for path in sorted(package.rglob("*.py")):
+        for other in sorted(_module_dirs(app_dir) - {"showcase"}):
+            target = f"app.modules.{other}"
+            for module, names in _imports_of(path, app_dir, target):
+                service = f"{target}.service"
+                if other in SHOWCASE_SERVICE_DEPS:
+                    ok = module == service or (module == target and names == ("service",))
+                elif other in SHOWCASE_NAMED:
+                    ok = _named_ok(module, names, service, SHOWCASE_NAMED[other])
+                else:
+                    ok = False
+                if not ok:
+                    problems.append(_describe(path, app_dir, module, names))
+    return problems
+
+
+def _who_imports_showcase_violations(app_dir: Path) -> list[str]:
+    modules = app_dir / "modules"
+    problems: list[str] = []
+    for path in sorted(modules.rglob("*.py")) if modules.is_dir() else []:
+        rel = path.relative_to(modules)
+        if len(rel.parts) > 1 and rel.parts[0] == "showcase":
+            continue
+        for module, names in _imports_of(path, app_dir, SHOWCASE):
+            problems.append(_describe(path, app_dir, module, names))
+    return problems
+
+
+def test_showcase_imports_only_what_d126_allows() -> None:
+    problems = _showcase_imports_violations(APP)
+    assert problems == [], (
+        "showcase may import app.core, deeds.service, identity.service and only the named "
+        "reads and events of scoring and media; never feed, fraud or notifications (D126):\n"
+        + "\n".join(problems)
+    )
+
+
+def test_nobody_imports_showcase() -> None:
+    problems = _who_imports_showcase_violations(APP)
+    assert problems == [], "Nobody may import showcase (D126):\n" + "\n".join(problems)
+
+
+def test_showcase_subscribes_to_exactly_its_events() -> None:
+    from app.modules.registry import MODULES
+
+    assert MODULES[-1] == "showcase"
+    handled = {
+        event_type
+        for event_type, names in _registered_handlers().items()
+        if any(n.startswith(SHOWCASE + ".") for n in names)
+    }
+    assert handled == SHOWCASE_EVENTS
+    assert not any(t.startswith(("fraud.", "feed.")) for t in handled)
+
+
+def test_showcase_rules_catch_violations(tmp_path: Path) -> None:
+    app_dir = tmp_path / "app"
+    s = "modules/showcase"
+    _write(app_dir, f"{s}/_ok1.py", "from app.modules.deeds import service as deeds\n")
+    _write(app_dir, f"{s}/_ok2.py", "from app.modules.scoring.service import shareable_awards\n")
+    _write(app_dir, f"{s}/_ok3.py", "from app.modules.media.service import live_avatar_ref\n")
+    _write(app_dir, f"{s}/_f1.py", "from app.modules.feed.service import PUBLIC_HEADERS\n")
+    _write(app_dir, f"{s}/_f2.py", "from app.modules.fraud.service import is_held\n")
+    _write(app_dir, f"{s}/_s1.py", "from app.modules.scoring.service import BadgeRevoked\n")
+    _write(app_dir, f"{s}/_s2.py", "from app.modules.scoring.service import doer_points\n")
+    _write(app_dir, f"{s}/_m1.py", "from app.modules.media.service import sign_variants\n")
+    _write(app_dir, f"{s}/_n1.py", "import app.modules.notifications.service\n")
+    _write(app_dir, "modules/feed/_x.py", "from app.modules.showcase import service\n")
+
+    assert _showcase_imports_violations(app_dir) == [
+        f"{s}/_f1.py imports app.modules.feed.service (PUBLIC_HEADERS)",
+        f"{s}/_f2.py imports app.modules.fraud.service (is_held)",
+        f"{s}/_m1.py imports app.modules.media.service (sign_variants)",
+        f"{s}/_n1.py imports app.modules.notifications.service",
+        f"{s}/_s1.py imports app.modules.scoring.service (BadgeRevoked)",
+        f"{s}/_s2.py imports app.modules.scoring.service (doer_points)",
+    ]
+    assert _who_imports_showcase_violations(app_dir) == [
+        "modules/feed/_x.py imports app.modules.showcase (service)"
+    ]

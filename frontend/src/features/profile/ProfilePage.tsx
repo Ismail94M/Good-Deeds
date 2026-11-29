@@ -19,6 +19,9 @@ import { useSocial } from '../feed/feedQueries'
 import { useOnboardingGate } from '../feed/OnboardingPrompt'
 import { useMyScoring } from '../scoring/scoringQueries'
 import { OwnBadges } from '../scoring/OwnBadges'
+import { HeroTitles } from '../scoring/HeroTitles'
+import { useShowcaseOptions } from '../showcase/showcaseApi'
+import { SHOWCASE_SETUP_PROMPT, shareHref, titleKey } from '../showcase/showcaseText'
 import { TierChip } from '../scoring/TierChip'
 import { RankingsButton } from '../scoring/Rankings'
 import { useReviewsUnread } from '../reviews/reviewsApi'
@@ -46,6 +49,9 @@ export function ProfilePage() {
   // Uploads need a finished setup (verified phone), so the photo buttons show the setup prompt.
   const photoGate = useOnboardingGate(PHOTO_SETUP_PROMPT)
   const editPhoto = () => photoGate.guard(() => setEditingPhoto(true))
+  // M6C §3.1: sharing achievements needs a finished setup too (same rule as photos).
+  const shareGate = useOnboardingGate(SHOWCASE_SETUP_PROMPT)
+  const navigate = useNavigate()
   if (!user) return <Loading />
 
   if (editing) {
@@ -99,11 +105,38 @@ export function ProfilePage() {
       )}
       <div className="flex flex-col gap-2">
         <DeedCounts handle={user.handle} />
+        <Link
+          to={shareHref.item('deed_count')}
+          aria-label="Share your verified deeds"
+          className={`-mt-1 inline-flex min-h-11 items-center self-end rounded px-2 text-sm font-semibold text-brand-700 hover:text-brand-900 ${focusRing}`}
+        >
+          Share
+        </Link>
         <RankingsButton handle={user.handle} title="Your rankings" />
       </div>
       <ConnectionsLine handle={user.handle} />
       <OwnPoints />
       <OwnBadges handle={user.handle} />
+      <OwnTitles />
+      <button
+        type="button"
+        onClick={() => shareGate.guard(() => navigate(shareHref.composer))}
+        className={`inline-flex min-h-12 items-center justify-center gap-2 rounded-lg border border-brand-100 bg-brand-50 px-4 font-semibold text-brand-900 hover:bg-brand-100 ${focusRing}`}
+      >
+        <svg
+          aria-hidden
+          viewBox="0 0 24 24"
+          className="size-4.5"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7M16 6l-4-4-4 4M12 2v13" />
+        </svg>
+        Share your achievements
+      </button>
       <div className="grid grid-cols-2 gap-2">
         <Link
           to="/me/self-logs/new"
@@ -139,6 +172,7 @@ export function ProfilePage() {
       />
       {editingPhoto && <AvatarEditor onClose={() => setEditingPhoto(false)} />}
       {photoGate.prompt}
+      {shareGate.prompt}
     </main>
   )
 }
@@ -208,6 +242,34 @@ function OwnPoints() {
   )
 }
 
+/**
+ * My Kindness Hero titles as cards, each with a "Share" link to the composer (M6C §3.1). Hidden
+ * while loading, on error and when I have none.
+ */
+function OwnTitles() {
+  const scoring = useMyScoring()
+  const titles = scoring.data?.titles ?? []
+  const onboarded = Boolean(useAuth().user?.onboarding.complete)
+  // Only titles the share composer offers (Kindness Hero titles, never rank titles, Q102) get a
+  // "Share" link; S1 is read only when there are titles and sharing is possible.
+  const options = useShowcaseOptions(onboarded && titles.length > 0)
+  const shareable = new Set(
+    options.data?.enabled ? options.data.titles.map((t) => titleKey(t)) : [],
+  )
+  if (titles.length === 0) return null
+  return (
+    <section aria-labelledby="own-titles-h" className="flex flex-col gap-2.5">
+      <h2 id="own-titles-h" className="font-semibold text-slate-900">
+        Your Hero titles
+      </h2>
+      <HeroTitles
+        titles={titles}
+        shareHref={(title) => (shareable.has(titleKey(title)) ? shareHref.title(title) : undefined)}
+      />
+    </section>
+  )
+}
+
 /** "{n} followers · {n} following · Saved" (M3-DESIGN §6.3, own profile only). */
 function ConnectionsLine({ handle }: { handle: string }) {
   const social = useSocial(handle)
@@ -247,6 +309,8 @@ function ActivitySection() {
     { to: '/me/self-logs', title: 'Self-logs', body: 'Your private diary of good deeds' },
     // M5 §6.2: explanation requests and decision notices about your deeds.
     { to: '/me/reviews', title: 'Reviews', body: 'Questions and decisions about your deeds' },
+    // M6C §3.3: achievement pages you've shared, and switching them off.
+    { to: '/me/shares', title: 'Shared pages', body: 'Achievement pages you’ve shared' },
   ]
   // The only way into the admin area: shown to moderators and admins, never to members.
   const role = useAuth().user?.role
