@@ -8,6 +8,7 @@ import time
 from collections import defaultdict
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from ipaddress import IPv4Address, IPv6Address, ip_address
 from typing import Annotated, Protocol
 
 from fastapi import Depends, Request
@@ -16,7 +17,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.config import parse_rate
+from app.core.config import get_settings, parse_rate
 from app.core.db import Base, SessionLocal
 from app.core.errors import TooManyRequests
 
@@ -100,7 +101,37 @@ def get_rate_limiter() -> RateLimiter:
 Limiter = Annotated[RateLimiter, Depends(get_rate_limiter)]
 
 
+def _ip(value: str) -> IPv4Address | IPv6Address | None:
+    try:
+        return ip_address(value.strip())
+    except ValueError:
+        return None
+
+
+def _trusted(address: IPv4Address | IPv6Address | None) -> bool:
+    if address is None:
+        return False
+    return any(address in network for network in get_settings().trusted_proxy_networks)
+
+
 def client_ip(request: Request) -> str:
-    """Client address. Behind a proxy, run uvicorn with --proxy-headers and
-    --forwarded-allow-ips=<proxy> so this is the real client, not a spoofable header."""
-    return request.client.host if request.client else "unknown"
+    """The client address for per-IP limits (SEC6C-M2).
+
+    When the direct peer is a trusted proxy (``GD_TRUSTED_PROXIES``), the address is read from
+    ``X-Forwarded-For``, right to left, skipping trusted proxies: the first address that isn't
+    one is the client (proxies append, so the left part is whatever the client claimed). From
+    any other peer the header is ignored, so it can't be spoofed. Uvicorn runs with
+    ``--proxy-headers --forwarded-allow-ips`` set to the same list; when it has already
+    replaced the peer with the client, that client isn't trusted and is returned as is."""
+    peer = request.client.host if request.client else "unknown"
+    if not _trusted(_ip(peer)):
+        return peer
+    forwarded = ",".join(request.headers.getlist("x-forwarded-for"))
+    hops = [h for h in (part.strip() for part in forwarded.split(",")) if h]
+    for hop in reversed(hops):
+        address = _ip(hop)
+        if address is None:
+            return peer  # a malformed chain: fall back to the proxy itself
+        if not _trusted(address):
+            return str(address)
+    return str(_ip(hops[0])) if hops else peer

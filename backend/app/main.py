@@ -5,7 +5,7 @@ from app.core import health
 from app.core.config import get_settings
 from app.core.errors import install_error_handlers
 from app.core.log_redaction import install_access_log_redaction
-from app.modules.registry import load_modules, module_routers
+from app.modules.registry import load_modules, module_root_routers, module_routers
 
 
 def create_app() -> FastAPI:
@@ -26,6 +26,10 @@ def create_app() -> FastAPI:
     app.include_router(health.router, prefix="/api")
     for router in module_routers():
         app.include_router(router, prefix="/api")
+    # M6C D128: the public share page /s/{code} is served at the root, so the web origin's
+    # proxy can forward /s/* unchanged.
+    for router in module_root_routers():
+        app.include_router(router)
     return app
 
 

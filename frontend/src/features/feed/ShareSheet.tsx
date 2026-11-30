@@ -1,9 +1,10 @@
 import type { ShareTarget } from './feedApi'
-import { canWebShare, copyText } from './shareHelpers'
+import { canWebShare, copyText, linkedInShareHref } from './shareHelpers'
 import { SHARE_TEXT, SHARE_TITLE, whatsAppHref } from './feedText'
 import {
   DotsIcon,
   LinkIcon,
+  LinkedInIcon,
   Sheet,
   SheetButton,
   SheetCancel,
@@ -13,8 +14,8 @@ import {
 } from './feedUi'
 
 /**
- * "Share this deed" (F7 share sheet): WhatsApp, Copy link and, where the browser supports it,
- * More options (Web Share API). The text is generic (Q40), so no name or area travels with the
+ * "Share this deed" (F7 share sheet): WhatsApp, LinkedIn (M6C D131: LinkedIn's share link with the
+ * public deed URL), Copy link and, where the browser supports it, More options (Web Share API). The text is generic (Q40), so no name or area travels with the
  * link. Each choice reports `onShared(target)` so the page can record it.
  */
 export function ShareSheet({
@@ -64,6 +65,20 @@ export function ShareSheet({
           }}
         >
           WhatsApp
+        </SheetLink>
+        <SheetLink
+          href={linkedInShareHref(url)}
+          icon={
+            <SheetRowIcon tone="bg-sky-50 text-[#0A66C2]">
+              <LinkedInIcon />
+            </SheetRowIcon>
+          }
+          onClick={() => {
+            onShared('linkedin')
+            onClose()
+          }}
+        >
+          LinkedIn
         </SheetLink>
         <SheetButton
           icon={

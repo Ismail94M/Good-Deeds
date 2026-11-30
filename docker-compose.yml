@@ -44,7 +44,14 @@ services:
 
   api:
     build: ./backend
-    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+    # --proxy-headers/--forwarded-allow-ips: the client IP behind the Vite proxy (SEC6C-M2). The
+    # list is GD_TRUSTED_PROXIES (app/core/config.py), so uvicorn and the app trust the same peers.
+    command:
+      - sh
+      - -c
+      - >-
+        exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --proxy-headers
+        --forwarded-allow-ips "$${GD_TRUSTED_PROXIES:-127.0.0.1,::1,172.16.0.0/12}"
     environment: *backend-env
     ports:
       - "8000:8000"

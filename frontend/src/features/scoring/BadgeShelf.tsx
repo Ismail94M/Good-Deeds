@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { Link } from 'react-router'
 import type { Badge } from './scoringApi'
 import { badgeInfo, FAMILY, LEVEL, ladderText, type BadgeFamily, type BadgeInfo } from './badges'
 
@@ -9,7 +10,8 @@ type Opened = { slug: string; by: 'hover' | 'click' } | null
  * colour (Kindness rose, Witness indigo), a rim that grows from starter to bronze, silver and
  * gold, and its name underneath. Hover, focus or tap shows its name, how it was earned and its
  * level. `fresh` badges play a short unlock animation (never with reduced motion); `locked`
- * medals are the owner's next badges, shown greyed with a lock.
+ * medals are the owner's next badges, shown greyed with a lock. `shareHref` (owner only, M6C
+ * §3.1) adds a small "Share" link under each earned medal that opens the share composer.
  */
 export function BadgeShelf({
   badges,
@@ -17,12 +19,14 @@ export function BadgeShelf({
   locked = [],
   fresh,
   emptyText = 'No badges yet.',
+  shareHref,
 }: {
   badges: Badge[]
   descriptions?: Record<string, string>
   locked?: BadgeInfo[]
   fresh?: ReadonlySet<string>
   emptyText?: string
+  shareHref?: (slug: string) => string
 }) {
   const [opened, setOpened] = useState<Opened>(null)
   const shelf = useRef<HTMLUListElement>(null)
@@ -61,6 +65,7 @@ export function BadgeShelf({
             delay={isFresh ? freshOrder.indexOf(info.slug) * 140 : 0}
             opened={opened}
             setOpened={setOpened}
+            shareTo={shareHref?.(info.slug)}
           />
         )
       })}
@@ -78,6 +83,7 @@ function Medal({
   delay = 0,
   opened,
   setOpened,
+  shareTo,
 }: {
   info: BadgeInfo
   locked?: boolean
@@ -85,6 +91,7 @@ function Medal({
   delay?: number
   opened: Opened
   setOpened: (next: Opened | ((current: Opened) => Opened)) => void
+  shareTo?: string
 }) {
   const id = useId()
   const key = locked ? `next-${info.slug}` : info.slug
@@ -95,7 +102,7 @@ function Medal({
     : `${info.description}. ${ladderText(info)}.`
 
   return (
-    <li className="relative flex justify-center">
+    <li className="relative flex flex-col items-center">
       <button
         type="button"
         aria-describedby={`${id}-d`}
@@ -140,9 +147,23 @@ function Medal({
           {detail}
         </span>
       </button>
+      {shareTo && !locked && (
+        <Link
+          to={shareTo}
+          aria-label={`Share ${info.label}`}
+          className="inline-flex min-h-11 items-center rounded px-2 text-xs font-semibold text-brand-700 hover:text-brand-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+        >
+          Share
+        </Link>
+      )}
       {open && <Details info={info} locked={locked} />}
     </li>
   )
+}
+
+/** A badge's medal on its own (no button or label), e.g. in the share composer's list. */
+export function MedalArt({ info }: { info: BadgeInfo }) {
+  return <MedalFace info={info} locked={false} fresh={false} delay={0} />
 }
 
 function MedalFace({

@@ -1,4 +1,5 @@
 import { useId, useState } from 'react'
+import { Link } from 'react-router'
 import type { HeroTitle, RegionKind } from './scoringApi'
 import { formatMonth } from './scoringText'
 
@@ -20,9 +21,16 @@ type Look = 'crown' | 'podium' | 'area'
  * "crown" card (deep indigo, gold crown); other places above Area are "podium" cards (indigo
  * outline, place medal); Area titles are gold "area" cards with a trophy. Most prestigious first:
  * higher level first, then better place, then newest. The first three show as cards; the rest
- * fold into a compact list.
+ * fold into a compact list. `shareHref` (owner only, M6C §3.1) adds a "Share" link to each title it
+ * returns a link for (titles that can't be shared, such as rank titles, get none).
  */
-export function HeroTitles({ titles }: { titles: HeroTitle[] }) {
+export function HeroTitles({
+  titles,
+  shareHref,
+}: {
+  titles: HeroTitle[]
+  shareHref?: (title: HeroTitle) => string | undefined
+}) {
   const [all, setAll] = useState(false)
   const listId = useId()
   if (titles.length === 0) return null
@@ -44,6 +52,7 @@ export function HeroTitles({ titles }: { titles: HeroTitle[] }) {
             className={i === 0 || (i === cards.length - 1 && i % 2 === 1) ? 'sm:col-span-2' : ''}
           >
             <TitleCard title={title} />
+            <ShareTitleLink to={shareHref?.(title)} title={title} />
           </li>
         ))}
       </ul>
@@ -78,6 +87,11 @@ export function HeroTitles({ titles }: { titles: HeroTitle[] }) {
                       {formatMonth(title.period_month)}
                     </span>
                   </span>
+                  {shareHref?.(title) && (
+                    <span className="ml-auto shrink-0">
+                      <ShareTitleLink to={shareHref(title)} title={title} />
+                    </span>
+                  )}
                 </li>
               ))}
             </ul>
@@ -94,6 +108,21 @@ export function HeroTitles({ titles }: { titles: HeroTitle[] }) {
         </>
       )}
     </div>
+  )
+}
+
+function ShareTitleLink({ to, title }: { to: string | undefined; title: HeroTitle }) {
+  if (!to) return null
+  return (
+    <span className="flex justify-end">
+      <Link
+        to={to}
+        aria-label={`Share ${title.label}`}
+        className="inline-flex min-h-11 items-center rounded px-2 text-sm font-semibold text-brand-700 hover:text-brand-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+      >
+        Share
+      </Link>
+    </span>
   )
 }
 

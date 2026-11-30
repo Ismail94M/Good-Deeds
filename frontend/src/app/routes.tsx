@@ -39,6 +39,8 @@ import { ReportLayout } from '../features/report/ReportLayout'
 import { ScanCameraPage } from '../features/report/ScanCameraPage'
 import { ScanDeedPage } from '../features/report/ScanDeedPage'
 import { ScanLandingPage, ScanLinkPage } from '../features/report/ScanLandingPage'
+import { ShareComposerPage } from '../features/showcase/ShareComposerPage'
+import { SharedPagesPage } from '../features/showcase/SharedPagesPage'
 import { SelfLogFormPage } from '../features/selflog/SelfLogFormPage'
 import { SelfLogsPage } from '../features/selflog/SelfLogsPage'
 import { LeaderboardPage } from '../features/scoring/LeaderboardPage'
@@ -84,6 +86,11 @@ export const routes: RouteObject[] = [
           // M6 in-app notifications (M6-DESIGN §6.1, D113–D114).
           { path: '/notifications', element: <NotificationsPage /> },
           { path: '/settings/notifications', element: <NotificationSettingsPage /> },
+          // M6C achievement sharing (M6C-DESIGN §3.2–3.3). The composer shows the setup prompt
+          // before onboarding (§3.1). The public share page `/s/{code}` is served by the API
+          // (D128, proxied in vite.config.ts), so no route here may start with `/s/`.
+          { path: '/me/share', element: <ShareComposerPage /> },
+          { path: '/me/shares', element: <SharedPagesPage /> },
         ],
       },
       {

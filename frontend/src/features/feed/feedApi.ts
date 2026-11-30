@@ -114,7 +114,8 @@ export type PostDetail = PostOut & {
 export type LikeOut = { liked: boolean; like_count: number }
 export type SaveOut = { saved: boolean }
 
-export type ShareTarget = 'whatsapp' | 'copy_link' | 'web_share'
+/** M6C D131 adds `linkedin` (LinkedIn's share link with the public deed URL). */
+export type ShareTarget = 'whatsapp' | 'copy_link' | 'web_share' | 'linkedin'
 
 // ----------------------------------------------------------------- comments
 

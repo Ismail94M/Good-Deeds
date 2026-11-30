@@ -180,7 +180,7 @@ class CommentPage(BaseModel):
 
 
 class ShareIn(BaseModel):
-    target: Literal["whatsapp", "copy_link", "web_share"]
+    target: Literal["whatsapp", "copy_link", "web_share", "linkedin"]
 
 
 class ConnectionOut(BaseModel):

@@ -389,6 +389,29 @@ describe('Share sheet', () => {
     expect(api.calls('POST /feed/deeds/d1/shares')[0].body).toEqual({ target: 'copy_link' })
   })
 
+  it('offers LinkedIn with the public deed link and records it (M6C D131)', async () => {
+    const api = setup({ 'POST /feed/deeds/d1/shares': { status: 204 } })
+    const user = userEvent.setup()
+    renderApp('/')
+    await user.click(await screen.findByRole('button', { name: 'Share' }))
+    const sheet = screen.getByRole('dialog', { name: 'Share this deed' })
+    const linkedin = within(sheet).getByRole('link', { name: 'LinkedIn' })
+    expect(linkedin).toHaveAttribute(
+      'href',
+      `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(
+        'http://localhost:5173/d/d1',
+      )}`,
+    )
+    expect(linkedin).toHaveAttribute('target', '_blank')
+    expect(linkedin).toHaveAttribute('rel', 'noopener noreferrer')
+    // jsdom can't open the new tab; stop the navigation and keep the click handler.
+    linkedin.addEventListener('click', (event) => event.preventDefault())
+    await user.click(linkedin)
+    await waitFor(() => expect(api.calls('POST /feed/deeds/d1/shares')).toHaveLength(1))
+    expect(api.calls('POST /feed/deeds/d1/shares')[0].body).toEqual({ target: 'linkedin' })
+    expect(screen.queryByRole('dialog', { name: 'Share this deed' })).not.toBeInTheDocument()
+  })
+
   it('shows More options only with the Web Share API, and records it', async () => {
     const shareFn = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'share', { value: shareFn, configurable: true })

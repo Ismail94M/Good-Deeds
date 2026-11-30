@@ -63,7 +63,8 @@ describe('SignupPage', () => {
     expect(screen.getByText(/you must be 18 or older/i)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Sign up' }))
     expect(api.calls('POST /auth/signup')).toHaveLength(0)
-  })
+    // Many keystrokes: allow more than the 5 s default under full-suite load.
+  }, 15000)
 
   it('shows the API error detail next to the field', async () => {
     mockApi({

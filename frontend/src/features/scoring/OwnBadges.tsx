@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { shareHref } from '../showcase/showcaseText'
 import { BadgeShelf } from './BadgeShelf'
 import { nextBadges, readSeenBadges, writeSeenBadges } from './badges'
 import type { Badge } from './scoringApi'
@@ -57,6 +58,7 @@ function Shelf({
         locked={locked}
         fresh={fresh}
         emptyText="No badges yet. Your first one comes with your first verified deed."
+        shareHref={shareHref.badge}
       />
     </section>
   )

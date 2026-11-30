@@ -162,9 +162,13 @@ async def claim(
             Photo.blur_regions,
             Photo.attempts,
             Photo.avatar_crop,
+            Photo.attached_at,
         )
         .execution_options(synchronize_session=False)
     )
+    # RETURNING has no guaranteed order (it follows the table's physical layout), so sort
+    # here to keep the "oldest attach first" promise (NULLs last, as in the ORDER BY).
+    ordered = sorted(rows, key=lambda r: (r.attached_at is None, r.attached_at or now, r.id))
     return [
         Claimed(
             id=r.id,
@@ -178,7 +182,7 @@ async def claim(
             started_at=now,
             avatar_crop=crop_from_json(r.avatar_crop),
         )
-        for r in rows
+        for r in ordered
     ]
 
 

@@ -16,7 +16,12 @@ export default defineConfig({
     // so the dev server polls when VITE_USE_POLLING is set (docker-compose sets it).
     watch: process.env.VITE_USE_POLLING ? { usePolling: true, interval: 300 } : undefined,
     proxy: {
-      '/api': { target: apiTarget, changeOrigin: true },
+      // xfwd: send X-Forwarded-For, so per-IP limits see the visitor, not the proxy
+      // (SEC6C-M2; the API trusts it only from GD_TRUSTED_PROXIES).
+      '/api': { target: apiTarget, changeOrigin: true, xfwd: true },
+      // M6C D128: the API serves the public share page `/s/{code}` and `/s/{code}/card.png`
+      // (no rewrite). A regex key, so `/settings`, `/scan/...` and other app routes stay here.
+      '^/s/': { target: apiTarget, changeOrigin: true, xfwd: true },
     },
   },
   test: {
