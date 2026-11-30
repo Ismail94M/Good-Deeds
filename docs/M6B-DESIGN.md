@@ -148,7 +148,7 @@ All timestamps UTC; IST only for day-bucketing the cap. New migration(s) **0036+
 - **`email_verifications`** — `id`, `user_id`, `token_hash` (unique), `expires_at`, `consumed_at`, `created_at`. Set-once columns; append-only-style.
 - **`email_suppressions`** — `address_hash` (keyed hash of the email, PK), `reason` (`bounce|complaint|manual|hard_failures`), `created_at`, `source` (`ses_sns|job|admin`). Lookup at eligibility time by hashing the recipient address. Stores a hash, not the address (D150 spirit).
 - **`notification_email_preferences`** — `(user_id, email_category)` PK, `enabled`, `updated_at`.
-- **`users.email_verified_at`** (nullable timestamp) added to identity — the only change to an existing table; additive, no backfill (existing = NULL = unverified by D148; a data migration sets Google-linked accounts verified).
+- **`users.email_verified_at`** — **already exists** (migration 0002) and is already populated: OAuth/Google sign-ins with a provider-verified address are set verified at creation (`identity/service.py` register-with-oauth), password sign-ups leave it NULL. So D148/D144 need **no schema change and no data migration** — existing password accounts are already unverified, Google accounts already verified. M6B only reads this column (gating) and writes it on explicit verification.
 - **`notification_daily_email_counts`** — `(user_id, ist_day)` → `count`, for the per-recipient email cap (D146), mirroring M6A's `notification_daily_counts`.
 
 ---
@@ -195,7 +195,7 @@ docker-compose dev sets `GD_EMAIL_PROVIDER=console`. No real email in dev/test.
 
 | ID | Owner | Task | Depends on |
 |---|---|---|---|
-| DB1 | database-specialist | Migration 0036: `notification_deliveries`, `email_suppressions`, `notification_email_preferences`, `notification_daily_email_counts`, `email_verifications`, `users.email_verified_at`; data migration marking Google-linked accounts verified. Review autogen. | — |
+| DB1 | database-specialist | Migration 0036: `notification_deliveries`, `email_suppressions`, `notification_email_preferences`, `notification_daily_email_counts`, `email_verifications`. (`users.email_verified_at` already exists from 0002 — no change, no backfill.) Review autogen. | — |
 | CFG1 | backend-developer | `notifications` v2 + `identity` new version (TTL, email block), published by migration; `RuntimeConfig` subclasses with no defaults. | DB1 |
 | BE1 | backend-developer | `core/email.py`: `EmailProvider` protocol, `ConsoleEmailProvider`, `SmtpEmailProvider` (aiosmtplib); settings + prod-safety refusals. | — |
 | BE2 | backend-developer | notifications `_email.py`: eligibility logic (§3/§4), delivery-row creation in the in-app handler's txn, `EMAIL_KINDS`/email-category maps + tests. | DB1, CFG1 |

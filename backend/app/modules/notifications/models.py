@@ -344,3 +344,146 @@ class NotificationDailyCount(Base):
         _enum(NotificationCategory, "notification_category")
     )
     count: Mapped[int] = mapped_column(SmallInteger, default=0, server_default="0")
+
+
+# --------------------------------------------------------------------------------------------
+# M6B email delivery (docs/M6B-DESIGN.md §4, §7; D141/D149/D150/D151). Email is a channel
+# beside the in-app row; these tables add no PII (no address, subject or body is stored).
+# --------------------------------------------------------------------------------------------
+
+
+class EmailCategory(StrEnum):
+    """D149. ``account_safety`` is locked on (mandatory, transactional)."""
+
+    ACCOUNT_SAFETY = "account_safety"
+    RECOGNITION = "recognition"
+    REVIEWS = "reviews"
+    MODERATION = "moderation"
+
+
+# Email categories that can never be switched off (D143).
+EMAIL_ALWAYS_ON = frozenset({EmailCategory.ACCOUNT_SAFETY})
+
+
+class EmailDeliveryStatus(StrEnum):
+    PENDING = "pending"
+    SENT = "sent"
+    FAILED = "failed"
+    SKIPPED = "skipped"
+
+
+class EmailSuppressionReason(StrEnum):
+    BOUNCE = "bounce"
+    COMPLAINT = "complaint"
+    MANUAL = "manual"
+    HARD_FAILURES = "hard_failures"
+
+
+class EmailSuppressionSource(StrEnum):
+    SES_SNS = "ses_sns"
+    JOB = "job"
+    ADMIN = "admin"
+
+
+# A synthetic delivery "kind" for the verification email, which has no in-app notification row.
+EMAIL_VERIFICATION_KIND = "email_verification"
+
+# Which in-app kinds email, and under which email category (§4, D141/D149). password_changed is
+# account_safety (always emailed); the rest are opt-out. Kinds absent here never email.
+EMAIL_KIND_CATEGORY: dict[NotificationKind, EmailCategory] = {
+    NotificationKind.PASSWORD_CHANGED: EmailCategory.ACCOUNT_SAFETY,
+    NotificationKind.RECOGNISED: EmailCategory.RECOGNITION,
+    NotificationKind.TITLE_AWARDED: EmailCategory.RECOGNITION,
+    NotificationKind.REVIEW_UPDATE: EmailCategory.REVIEWS,
+    NotificationKind.PHOTO_REMOVED: EmailCategory.MODERATION,
+    NotificationKind.COMMENT_REMOVED: EmailCategory.MODERATION,
+    NotificationKind.AVATAR_REMOVED: EmailCategory.MODERATION,
+}
+
+# Transactional categories always send, regardless of per-category opt-out and verification.
+EMAIL_TRANSACTIONAL = frozenset({EmailCategory.ACCOUNT_SAFETY})
+
+
+class NotificationDelivery(Base):
+    """One planned/attempted email (D151: one per in-app group). Stores no address/subject/body
+    (D150); the body is rendered from ids at send time, like the in-app text."""
+
+    __tablename__ = "notification_deliveries"
+    __table_args__ = (
+        UniqueConstraint(
+            "notification_id", "email_category", name="uq_notification_deliveries_group"
+        ),
+        CheckConstraint("attempts >= 0", name="attempts_non_negative"),
+        CheckConstraint("(status = 'sent') = (sent_at IS NOT NULL)", name="sent_fields"),
+        # The job claims due pending rows.
+        Index(
+            "ix_notification_deliveries_due",
+            "next_attempt_at",
+            postgresql_where=text("status = 'pending'"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(_users_fk())
+    # The grouped in-app row this mirrors; NULL for account-safety email with no in-app row.
+    notification_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("notifications.id", ondelete="RESTRICT")
+    )
+    kind: Mapped[str] = mapped_column(String(40))
+    email_category: Mapped[EmailCategory] = mapped_column(_enum(EmailCategory, "email_category"))
+    status: Mapped[EmailDeliveryStatus] = mapped_column(
+        _enum(EmailDeliveryStatus, "email_delivery_status"),
+        default=EmailDeliveryStatus.PENDING,
+        server_default=EmailDeliveryStatus.PENDING.value,
+    )
+    attempts: Mapped[int] = mapped_column(SmallInteger, default=0, server_default="0")
+    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    provider_message_id: Mapped[str | None] = mapped_column(String(255))
+    failure_reason: Mapped[str | None] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class EmailSuppression(Base):
+    """A keyed-hash of an address that must not be emailed (D145); stores no plaintext address."""
+
+    __tablename__ = "email_suppressions"
+
+    address_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    reason: Mapped[EmailSuppressionReason] = mapped_column(
+        _enum(EmailSuppressionReason, "email_suppression_reason")
+    )
+    source: Mapped[EmailSuppressionSource] = mapped_column(
+        _enum(EmailSuppressionSource, "email_suppression_source")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class NotificationEmailPreference(Base):
+    """A person's email choice for one category; a missing row = the config default. The service
+    refuses to switch off a locked (account_safety) category (D143)."""
+
+    __tablename__ = "notification_email_preferences"
+    __table_args__ = (
+        PrimaryKeyConstraint("user_id", "email_category", name="pk_notification_email_preferences"),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(_users_fk())
+    email_category: Mapped[EmailCategory] = mapped_column(_enum(EmailCategory, "email_category"))
+    enabled: Mapped[bool] = mapped_column(Boolean)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class NotificationDailyEmailCount(Base):
+    """Emails sent per recipient per IST day, for the per-recipient daily cap (D146). Purged."""
+
+    __tablename__ = "notification_daily_email_counts"
+    __table_args__ = (
+        PrimaryKeyConstraint("user_id", "day", name="pk_notification_daily_email_counts"),
+        CheckConstraint("count >= 0", name="count_non_negative"),
+        Index("ix_notification_daily_email_counts_day", "day"),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(_users_fk())
+    day: Mapped[date] = mapped_column(Date)
+    count: Mapped[int] = mapped_column(SmallInteger, default=0, server_default="0")
