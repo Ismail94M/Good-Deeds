@@ -122,10 +122,14 @@ def client_ip(request: Request) -> str:
     one is the client (proxies append, so the left part is whatever the client claimed). From
     any other peer the header is ignored, so it can't be spoofed. Uvicorn runs with
     ``--proxy-headers --forwarded-allow-ips`` set to the same list; when it has already
-    replaced the peer with the client, that client isn't trusted and is returned as is."""
+    replaced the peer with the client, that client isn't trusted and is returned as is. Uvicorn
+    doesn't check that the entry is an address, so anything else counts as ``"unknown"``."""
     peer = request.client.host if request.client else "unknown"
-    if not _trusted(_ip(peer)):
-        return peer
+    peer_address = _ip(peer)
+    if peer_address is None:
+        return "unknown"
+    if not _trusted(peer_address):
+        return str(peer_address)
     forwarded = ",".join(request.headers.getlist("x-forwarded-for"))
     hops = [h for h in (part.strip() for part in forwarded.split(",")) if h]
     for hop in reversed(hops):

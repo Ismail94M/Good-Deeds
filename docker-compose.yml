@@ -26,6 +26,8 @@ services:
       GD_DATABASE_URL: postgresql+psycopg://gooddeeds:gooddeeds@db:5432/gooddeeds
       GD_CORS_ORIGINS: '["http://localhost:5173"]'
       GD_WEB_BASE_URL: http://localhost:5173
+      # Loopback and the Vite proxy (the web service's fixed address, below).
+      GD_TRUSTED_PROXIES: 127.0.0.1,::1,172.30.57.10
       # Read from the root .env file (see docs/SETUP-GOOGLE-SIGNIN.md). Empty hides the button.
       GD_GOOGLE_CLIENT_ID: ${GD_GOOGLE_CLIENT_ID:-}
       # Local S3-compatible storage (SeaweedFS). The API and worker reach it as storage:8333;
@@ -51,7 +53,7 @@ services:
       - -c
       - >-
         exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --proxy-headers
-        --forwarded-allow-ips "$${GD_TRUSTED_PROXIES:-127.0.0.1,::1,172.16.0.0/12}"
+        --forwarded-allow-ips "$${GD_TRUSTED_PROXIES:-127.0.0.1,::1}"
     environment: *backend-env
     ports:
       - "8000:8000"
@@ -128,10 +130,23 @@ services:
       VITE_USE_POLLING: "true"
     ports:
       - "5173:5173"
+    networks:
+      default:
+        ipv4_address: 172.30.57.10 # listed in GD_TRUSTED_PROXIES
     volumes:
       - ./frontend/src:/app/src
     depends_on:
       - api
+
+# Fixed subnet, so the web service can have a fixed address. The other services get theirs from
+# ip_range, which doesn't include it.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.57.0/24
+          gateway: 172.30.57.1
+          ip_range: 172.30.57.128/25
 
 volumes:
   db-data:
