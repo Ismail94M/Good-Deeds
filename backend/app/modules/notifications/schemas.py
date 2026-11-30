@@ -103,6 +103,23 @@ class PreferenceIn(BaseModel):
     on: bool
 
 
+class EmailPreferences(BaseModel):
+    """M6B: per-category email settings (reuses CategoryOut's shape)."""
+
+    categories: list[CategoryOut]
+
+
+class EmailPreferenceIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    category: Annotated[str, StringConstraints(max_length=40)]
+    on: bool
+
+
+class UnsubscribeResult(BaseModel):
+    unsubscribed: bool
+
+
 class MuteIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

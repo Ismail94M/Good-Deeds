@@ -292,11 +292,12 @@ async def _write_single(
     ):
         return Outcome.CAPPED
     actors = [] if notice.actor_id is None else [notice.actor_id]
+    notification_id = uuid.uuid4()
     row = (
         await session.execute(
             _INSERT_SINGLE,
             {
-                "id": uuid.uuid4(),
+                "id": notification_id,
                 "user_id": notice.recipient_id,
                 "kind": notice.kind.value,
                 "category": category.value,
@@ -310,7 +311,15 @@ async def _write_single(
             },
         )
     ).first()
-    return Outcome.CREATED if row is not None else Outcome.DUPLICATE
+    if row is None:
+        return Outcome.DUPLICATE
+    # M6B: a new row may also send an email (local import avoids an import cycle with _email).
+    from app.modules.notifications._email import enqueue_for_notification
+
+    await enqueue_for_notification(
+        session, notification_id, notice.recipient_id, notice.kind, config, now=now
+    )
+    return Outcome.CREATED
 
 
 async def notify(

@@ -34,10 +34,17 @@ from app.modules.media.service import (
     PhotoModerationDecided,
     PhotoRemovedByDoer,
 )
+from app.modules.notifications._email import enqueue_account_email
 from app.modules.notifications._fanout import start_fanout
 from app.modules.notifications._limits import NotificationsConfig, load_notifications
 from app.modules.notifications._write import Notice, notify
-from app.modules.notifications.models import Notification, NotificationDedupe, NotificationKind
+from app.modules.notifications.models import (
+    EMAIL_VERIFICATION_KIND,
+    EmailCategory,
+    Notification,
+    NotificationDedupe,
+    NotificationKind,
+)
 from app.modules.scoring.service import AwardWithdrawn, BadgeAwarded, HeroTitleAwarded
 
 K = NotificationKind
@@ -386,9 +393,20 @@ async def on_title_awarded(session: AsyncSession, event: HeroTitleAwarded) -> No
 # --------------------------------------------------- identity
 
 
+@subscribe(identity.EmailVerificationRequested)
+async def on_email_verification_requested(
+    session: AsyncSession, event: identity.EmailVerificationRequested
+) -> None:
+    """M6B: enqueue an account-safety verification email. The send job mints the single-use
+    token at send time, so no plaintext token is stored (D140/D150). No in-app row."""
+    await enqueue_account_email(
+        session, event.user_id, EMAIL_VERIFICATION_KIND, EmailCategory.ACCOUNT_SAFETY
+    )
+
+
 @subscribe(identity.PasswordChanged)
 async def on_password_changed(session: AsyncSession, event: identity.PasswordChanged) -> None:
-    """In-app "Your password was changed" (A26); the email comes in M6B."""
+    """In-app "Your password was changed" (A26); M6B also emails it (account-safety)."""
     config, now = await _config(session), _now()
     at = event.changed_at.isoformat() if event.changed_at else uuid.uuid4().hex
     await notify(

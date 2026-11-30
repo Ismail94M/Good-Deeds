@@ -8,7 +8,9 @@ handler's transaction, so a fan-out is never lost, and a restart resumes from it
 from datetime import UTC, datetime
 
 from app.core.db import SessionLocal
+from app.core.email import get_email_provider
 from app.core.jobs import job_app
+from app.modules.notifications._email import claim_one, process
 from app.modules.notifications._fanout import fanout_step
 from app.modules.notifications._limits import load_notifications
 from app.modules.notifications._purge import purge as _purge
@@ -52,3 +54,27 @@ async def fanout_network(timestamp: int) -> int:
             break
         ran += 1
     return ran
+
+
+@job_app.periodic(cron="* * * * * */15", periodic_id="notifications_send_email")
+@job_app.task(
+    name="notifications.send_email",
+    queue="notifications",
+    queueing_lock="notifications_send_email",
+)
+async def send_email(timestamp: int) -> int:
+    """Every 15 seconds: send up to ``email.send_batch`` due email deliveries (M6B). Each is
+    claimed with SKIP LOCKED and processed in its own transaction, so a slow send never holds a
+    lock long and a crash leaves the row pending for the next run. Returns how many were sent."""
+    provider = get_email_provider()
+    async with SessionLocal() as session:
+        _, config = await load_notifications(session)
+    done = 0
+    for _ in range(config.email.send_batch):
+        async with SessionLocal() as session, session.begin():
+            delivery = await claim_one(session, datetime.now(UTC))
+            if delivery is None:
+                break
+            await process(session, provider, delivery, config, datetime.now(UTC))
+        done += 1
+    return done
