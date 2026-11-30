@@ -32,8 +32,8 @@ class Settings(BaseSettings):
     # Proxies whose X-Forwarded-For is believed (comma-separated addresses or CIDR ranges): the
     # client IP for per-IP rate limits comes from that header only when the direct peer is one of
     # these (SEC6C-M2). The same value is passed to uvicorn as --forwarded-allow-ips. Default:
-    # loopback and Docker's private networks (the Vite dev server in docker-compose).
-    trusted_proxies: str = "127.0.0.1,::1,172.16.0.0/12"
+    # loopback only. List each proxy's exact address, not a network range.
+    trusted_proxies: str = "127.0.0.1,::1"
 
     # Signing key for JWTs, QR tokens, OTP and device hashes (domain-separated per use).
     secret_key: str = _DEV_SECRET
@@ -120,7 +120,7 @@ class Settings(BaseSettings):
 
 @lru_cache
 def parse_networks(spec: str) -> tuple[IPv4Network | IPv6Network, ...]:
-    """``"127.0.0.1,172.16.0.0/12"`` -> networks. A bad entry fails loudly at startup."""
+    """``"127.0.0.1,10.0.0.0/8"`` -> networks. A bad entry fails loudly at startup."""
     return tuple(ip_network(part.strip(), strict=False) for part in spec.split(",") if part.strip())
 
 

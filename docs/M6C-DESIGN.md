@@ -179,7 +179,7 @@ Admin: `GET /api/admin/showcase/shares?user=` and revoke (S5), audited, for abus
 
 A security review (SEC6C) ran before the PO review: `docs/M6C-SEC.md`, with its Response.
 
-**Before launch (production hosting, M6B), SEC6C-M2:** the per-IP limits on `/s/*` (and every other per-IP limit) need the real visitor address. The production proxy in front of the API must set `X-Forwarded-For` (appending the address it saw), and `GD_TRUSTED_PROXIES` must list that proxy's address (or range), and nothing a visitor can reach directly. The API image runs uvicorn with `--proxy-headers --forwarded-allow-ips "$GD_TRUSTED_PROXIES"`, and `app.core.ratelimit.client_ip` believes the header only from those peers. Development: the Vite proxy sends `X-Forwarded-For` (`xfwd: true`), and the default list is loopback plus Docker's 172.16.0.0/12.
+**Before launch (production hosting, M6B), SEC6C-M2:** the per-IP limits on `/s/*` (and every other per-IP limit) need the real visitor address. The production proxy in front of the API must set `X-Forwarded-For` (appending the address it saw), and `GD_TRUSTED_PROXIES` must list that proxy's address (or range), and nothing a visitor can reach directly. The API image runs uvicorn with `--proxy-headers --forwarded-allow-ips "$GD_TRUSTED_PROXIES"`, and `app.core.ratelimit.client_ip` believes the header only from those peers. Development: the Vite proxy sends `X-Forwarded-For` (`xfwd: true`), the default list is loopback only, and `docker-compose.yml` adds the web service's fixed address. List exact proxy addresses. In production the API port must be reachable only by the proxy.
 
 ---
 
