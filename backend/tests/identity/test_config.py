@@ -26,6 +26,11 @@ def _production(**overrides: Any) -> Settings:
         "storage_endpoint_url": "https://storage.googleapis.com",
         "storage_access_key_id": "GOOG1EXAMPLEHMACKEY",
         "storage_secret_access_key": "hmac-secret",
+        "email_provider": "smtp",
+        "email_from": "Good Deeds <no-reply@gooddeeds.in>",
+        "smtp_host": "email-smtp.ap-south-1.amazonaws.com",
+        "smtp_username": "AKIAEXAMPLE",
+        "smtp_password": "smtp-secret",
     }
     values.update(overrides)
     return Settings(_env_file=None, **values)
@@ -57,6 +62,9 @@ def test_valid_production_config_constructs() -> None:
         ({"storage_access_key_id": ""}, "GD_STORAGE_ACCESS_KEY_ID"),
         ({"storage_secret_access_key": ""}, "GD_STORAGE_SECRET_ACCESS_KEY"),
         ({"storage_secret_access_key": DEV_STORAGE_SECRET_KEY}, "GD_STORAGE_SECRET_ACCESS_KEY"),
+        ({"email_provider": "console"}, "GD_EMAIL_PROVIDER"),
+        ({"email_from": ""}, "GD_EMAIL_FROM"),
+        ({"smtp_host": ""}, "GD_SMTP_HOST"),
     ],
 )
 def test_unsafe_production_config_rejected(overrides: dict[str, Any], message: str) -> None:
