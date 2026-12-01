@@ -32,7 +32,7 @@ Each milestone is built, tested and reviewed by the product owner before the nex
 
 **Deferred from M1 (do before launch)**
 - CAPTCHA (Turnstile/hCaptcha) on sign-up and phone verification once per-IP thresholds are hit.
-- Email verification. Until then, someone can pre-register another person's email with a password; a verified social login for that email then gets `email_exists`.
+- Email verification. **Built in M6B (2026-12-01).** Until it ships, someone can pre-register another person's email with a password; a verified social login for that email then gets `email_exists`.
 - Linking a social account from inside a logged-in session.
 - A support flow for changing a verified phone number (re-authentication + notify the old number).
 - Separate signing keys per purpose (JWT / QR / device / phone hash) with key IDs, so one can be rotated without invalidating the others.
@@ -44,7 +44,7 @@ Each milestone is built, tested and reviewed by the product owner before the nex
 - Two-step login for moderator and admin accounts (they review photo reports from M3, PO decision Q34, 2026-11-19).
 - Area names (M3 Q28): get written confirmation from OpenCity / Greater Bengaluru Authority of the ward data's source and terms. PO decision 2026-11-19: use it meanwhile under OpenCity's "Public Domain" label, with a credit on the Terms page. Also confirm no newer ward delimitation and re-check the data file from a browser download.
 - Photo consent: confirm with legal whether a consent confirmation (and guardian consent for children) is needed at upload; it was removed from the M3 design for now (PO decision 2026-11-18).
-- Recycled numbers and SIM swaps (PO decision 2026-11-17, forgot-password security review M3): email the account owner on every password reset ("Your password was changed. Wasn't you? Tell us"), once an email service exists. Also hold prize claims and payout-detail changes for 7 days after a reset (built with prizes in M8).
+- Recycled numbers and SIM swaps (PO decision 2026-11-17, forgot-password security review M3): email the account owner on every password reset ("Your password was changed. Wasn't you? Tell us"). **The password-changed email is built in M6B (2026-12-01)** off the M6A `PasswordChanged` event. Also hold prize claims and payout-detail changes for 7 days after a reset (built with prizes in M8).
 
 **M2 Deeds & Verification** ✅ done
 - Security requirements from the M1 review:
@@ -119,9 +119,10 @@ Each milestone is built, tested and reviewed by the product owner before the nex
 - Profile pictures: upload, crop, preview, replace and remove on mobile and desktop; default avatars; shown consistently on profiles, leaderboards, deeds, recognition activity, reviews and comments; secure validation and storage through the existing media pipeline.
 - Social-style in-app notifications: bell, unread count, history, tap-through navigation, read/unread, preferences. Covers recognitions of my deeds, recognitions by people I follow, new followers, deed activity, replies, review decisions and appeal outcomes. Limits against too many notifications; no confidential moderation details (M5 D101).
 
-**M6B Cloud Integration** (after M6A and M6C)
-- Email delivery (provider, email verification, the password-changed email deferred from M1).
-- Browser push through Firebase Cloud Messaging (FCM), sent from the existing job worker (PO option 2026-11-21).
+**M6B Cloud Integration** — **Built**, awaiting PO review (2026-12-01; branch `m6-cloud` off `main` 3ec74a1; design `docs/M6B-DESIGN.md`, D137–D151, PO answers M6B-1..12; security review `docs/M6B-SEC.md`, 0 high, 0 medium, 6 low; migration 0036). **Email only** this milestone (PO decision 2026-12-01).
+- Email delivery via Amazon SES (Mumbai) over SMTP behind `core/email.py`: the `notifications.send_email` job sends email beside the M6A in-app row (per-category opt-out, one-click unsubscribe, SES/SNS bounce suppression, backoff retries, per-recipient daily cap).
+- Email verification (deferred from M1) and the password-changed email (deferred from M1/M3) are now built.
+- **Deferred to a later milestone:** browser push through Firebase Cloud Messaging (FCM); production object storage (GCS) — a settings change on `core/storage.py` handled at deploy time.
 - Other cloud setup carried from earlier milestones as needed.
 
 **M6C LinkedIn Sharing & Achievement Showcase** — **Built**, awaiting PO review (2026-11-29; branch `m6c-linkedin`; design `docs/M6C-DESIGN.md` rev 2, D126–D136, PO answers Q98–Q110; security review `docs/M6C-SEC.md`, 0 high, 2 medium, 9 low, all fixed; migration 0035). PO direction 2026-11-28: replaces challenges in this slot. Built on local infrastructure; goes live for members with production hosting (Q99).

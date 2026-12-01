@@ -51,6 +51,21 @@ class Settings(BaseSettings):
     # Product limits (OTP and rate limits) are not here: they live in versioned config rows
     # (app.core.runtime_config), e.g. the ``identity`` namespace.
 
+    # Email (M6B). "console" logs in development; "smtp" sends via Amazon SES (Mumbai) in
+    # production. Like SMS/storage, dev values are refused outside development.
+    email_provider: str = "console"
+    # RFC 5322 From, e.g. "Good Deeds <no-reply@example.org>".
+    email_from: str = ""
+    email_reply_to: str = ""
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_starttls: bool = True
+    # The SES bounce/complaint SNS topic ARN allowed to post to the webhook (D145). Required for
+    # the webhook to act; messages from any other topic are ignored.
+    ses_sns_topic_arn: str = ""
+
     # OAuth (sign-in buttons are hidden when these are empty)
     google_client_id: str = ""
     facebook_app_id: str = ""
@@ -85,6 +100,15 @@ class Settings(BaseSettings):
             problems.append("GD_COOKIE_SECURE must be true")
         if self.sms_provider == "console":
             problems.append("GD_SMS_PROVIDER must be a real provider, not 'console'")
+        if self.email_provider == "console":
+            problems.append("GD_EMAIL_PROVIDER must be a real provider, not 'console'")
+        elif self.email_provider == "smtp":
+            if not self.email_from:
+                problems.append("GD_EMAIL_FROM is required for the smtp email provider")
+            if not (self.smtp_host and self.smtp_username and self.smtp_password):
+                problems.append(
+                    "GD_SMTP_HOST, GD_SMTP_USERNAME and GD_SMTP_PASSWORD are required for smtp"
+                )
         if any(o == "*" or not o.startswith("https://") for o in self.cors_origins):
             problems.append("GD_CORS_ORIGINS must list explicit https:// origins")
         if not all(

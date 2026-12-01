@@ -6,9 +6,21 @@ Secrets, URLs, token lifetimes and the cookie flag are deployment settings and s
 (``app.core.config.Settings``).
 """
 
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.runtime_config import RuntimeConfig, load
+
+RATE_SPEC = r"^[1-9][0-9]*/[1-9][0-9]*$"
+
+
+class EmailVerificationRules(BaseModel):
+    """M6B D140: email-verification token lifetime and request rate (migration 0036)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    ttl_hours: int = Field(ge=1, le=168)
+    rate_request: str = Field(pattern=RATE_SPEC)
 
 
 class IdentityLimits(RuntimeConfig):
@@ -41,6 +53,8 @@ class IdentityLimits(RuntimeConfig):
     rate_sms_reset_global: str
     rate_password_forgot_phone_daily: str
     rate_password_reset_phone_daily: str
+    # Email verification (M6B, migration 0036).
+    email_verification: EmailVerificationRules
 
 
 async def load_limits(session: AsyncSession) -> IdentityLimits:

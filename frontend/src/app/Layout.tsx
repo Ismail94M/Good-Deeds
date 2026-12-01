@@ -1,6 +1,7 @@
 import { Link, NavLink, Outlet, ScrollRestoration, useLocation } from 'react-router'
 import { LinkButton, LogoMark } from '../components/ui'
 import { useAuth } from '../features/auth/authContext'
+import { VerifyEmailBanner } from '../features/auth/VerifyEmail'
 import { Avatar } from '../features/media/avatar/Avatar'
 import { NotificationBell } from '../features/notifications/NotificationBell'
 import { useReviewsUnread } from '../features/reviews/reviewsApi'
@@ -164,6 +165,7 @@ export function Layout() {
         </div>
       </header>
       <div id="content" className="flex flex-1 flex-col">
+        <VerifyEmailBanner />
         <Outlet />
       </div>
       <footer className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-6 text-sm text-slate-500 lg:px-6">

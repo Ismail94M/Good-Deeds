@@ -15,6 +15,7 @@ import { UserScoringAdminPage } from '../features/admin/UserScoringAdminPage'
 import { ForgotPasswordPage } from '../features/auth/ForgotPasswordPage'
 import { LoginPage } from '../features/auth/LoginPage'
 import { SignupPage } from '../features/auth/SignupPage'
+import { VerifyEmailPage } from '../features/auth/VerifyEmail'
 import { DeedDetailPage } from '../features/deeds/DeedDetailPage'
 import { EditDeedPage } from '../features/deeds/EditDeedPage'
 import { MyDeedsPage } from '../features/deeds/MyDeedsPage'
@@ -57,6 +58,8 @@ export const routes: RouteObject[] = [
     element: <Layout />,
     children: [
       { path: '/', element: <HomePage /> },
+      // M6B: the email-verification link works signed in or out.
+      { path: '/verify-email', element: <VerifyEmailPage /> },
       {
         element: <RedirectIfAuthed />,
         children: [

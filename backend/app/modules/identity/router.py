@@ -17,6 +17,9 @@ from app.modules.identity.models import User, UserStatus
 from app.modules.identity.schemas import (
     AgeAndConsent,
     AuthConfig,
+    EmailVerifyRequest,
+    EmailVerifyResendResponse,
+    EmailVerifyResponse,
     LoginRequest,
     Me,
     OAuthLoginRequest,
@@ -245,6 +248,37 @@ async def password_reset(
     await service.reset_password(session, phone, data.code, data.new_password)
     await session.commit()
     return PasswordResetResponse()
+
+
+@router.post("/auth/email/verify", response_model=EmailVerifyResponse, tags=["auth"])
+async def email_verify(
+    data: EmailVerifyRequest, request: Request, session: Session, limiter: Limiter
+) -> EmailVerifyResponse:
+    """Consume an email-verification token (from the link). No login needed. Neutral result."""
+    limits = await load_limits(session)
+    await limiter.hit(
+        f"email_verify:ip:{client_ip(request)}", limits.email_verification.rate_request
+    )
+    ok = await service.verify_email(session, data.token)
+    await session.commit()
+    return EmailVerifyResponse(verified=ok)
+
+
+@router.post(
+    "/users/me/email/verify/resend", response_model=EmailVerifyResendResponse, tags=["users"]
+)
+async def email_verify_resend(
+    user: CurrentUser, request: Request, session: Session, limiter: Limiter
+) -> EmailVerifyResendResponse:
+    """Ask for a fresh verification email. Neutral: already-verified accounts answer the same."""
+    limits = await load_limits(session)
+    await limiter.hit(
+        f"email_verify_resend:ip:{client_ip(request)}", limits.email_verification.rate_request
+    )
+    await limiter.hit(f"email_verify_resend:user:{user.id}", limits.email_verification.rate_request)
+    await service.request_email_verification(session, user.id)
+    await session.commit()
+    return EmailVerifyResendResponse()
 
 
 # --------------------------------------------------- me

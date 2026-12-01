@@ -46,6 +46,7 @@ from app.modules.identity import _qr
 from app.modules.identity._limits import load_limits
 from app.modules.identity._oauth import OAuthIdentity
 from app.modules.identity.events import (
+    EmailVerificationRequested,
     PasswordChanged,
     PhoneVerified,
     UserAnonymised,
@@ -54,6 +55,7 @@ from app.modules.identity.events import (
 from app.modules.identity.models import (
     Consent,
     DoerCode,
+    EmailVerification,
     OAuthAccount,
     OtpPurpose,
     PhoneHistory,
@@ -77,7 +79,10 @@ from app.modules.identity.schemas import (
 )
 
 __all__ = [
-    # Re-exported for subscribers (M6A §3.1): notifications; M6B email.
+    # Email delivery (M6B): recipient lookup for the send job.
+    "EmailRecipient",
+    # Re-exported for subscribers (M6A §3.1 + M6B email): events other modules handle.
+    "EmailVerificationRequested",
     "PasswordChanged",
     "UserAnonymised",
     # Names, handles and picture references (``public_summaries``).
@@ -271,6 +276,7 @@ async def me(session: AsyncSession, user: User) -> Me:
     return Me(
         id=user.id,
         email=user.email,
+        email_verified=user.email_verified_at is not None,
         display_name=user.display_name,
         handle=user.handle,
         city=user.city,
@@ -361,6 +367,8 @@ async def register_with_password(session: AsyncSession, data: SignupRequest) -> 
     await _record_age_and_consent(session, user, data)
     await _ensure_doer_code(session, user)
     emit(session, UserRegistered(user_id=user.id, method="password"))
+    # M6B: password sign-ups start unverified; send a verification email (OAuth is verified).
+    emit(session, EmailVerificationRequested(user_id=user.id))
     await session.flush()
     return user
 
@@ -557,6 +565,15 @@ async def purge_expired_records(session: AsyncSession) -> None:
             or_(
                 RefreshToken.expires_at < now - timedelta(days=30),
                 RefreshToken.revoked_at < now - timedelta(days=30),
+            )
+        )
+    )
+    # M6B: drop verification tokens once used or expired (a day's grace for debugging).
+    await session.execute(
+        delete(EmailVerification).where(
+            or_(
+                EmailVerification.expires_at < now - timedelta(days=1),
+                EmailVerification.consumed_at < now - timedelta(days=1),
             )
         )
     )
@@ -979,6 +996,99 @@ async def reset_password(session: AsyncSession, phone: str, code: str, new_passw
     )
     emit(session, PasswordChanged(user_id=user.id, method="phone_otp", changed_at=_now()))
     await session.flush()
+
+
+# --------------------------------------------------- email verification (M6B)
+
+
+@dataclass(frozen=True)
+class EmailRecipient:
+    """A user's email and status, for the notifications send job (M6B)."""
+
+    address: str
+    verified: bool
+    active: bool
+
+
+async def email_recipient(session: AsyncSession, user_id: uuid.UUID) -> "EmailRecipient | None":
+    """The account's email, whether it is verified, and whether the account is active. None when
+    there is no email on file."""
+    row = (
+        await session.execute(
+            select(User.email, User.email_verified_at, User.status).where(User.id == user_id)
+        )
+    ).first()
+    if row is None or not row.email:
+        return None
+    return EmailRecipient(
+        address=row.email,
+        verified=row.email_verified_at is not None,
+        active=row.status == UserStatus.ACTIVE,
+    )
+
+
+def _email_verify_hash(token: str) -> str:
+    # High-entropy token; domain-separated so it never collides with another token store.
+    return sha256_hex(f"email_verify\x1f{token}")
+
+
+async def issue_email_verification(session: AsyncSession, user_id: uuid.UUID) -> str | None:
+    """Mint a single-use verification token (returns the plaintext) and store only its hash,
+    with a TTL from config; supersedes this user's older unused tokens. None when the account has
+    no email or is already verified."""
+    recip = await email_recipient(session, user_id)
+    if recip is None or recip.verified:
+        return None
+    limits = await load_limits(session)
+    token = new_opaque_token()
+    await session.execute(
+        delete(EmailVerification).where(
+            EmailVerification.user_id == user_id, EmailVerification.consumed_at.is_(None)
+        )
+    )
+    session.add(
+        EmailVerification(
+            user_id=user_id,
+            token_hash=_email_verify_hash(token),
+            expires_at=_now() + timedelta(hours=limits.email_verification.ttl_hours),
+        )
+    )
+    await session.flush()
+    return token
+
+
+async def verify_email(session: AsyncSession, token: str) -> bool:
+    """Consume a verification token and mark the account verified. False for an unknown, expired
+    or already-used token; True for a valid token (also if the account was already verified)."""
+    if not token:
+        return False
+    row = await session.scalar(
+        select(EmailVerification)
+        .where(EmailVerification.token_hash == _email_verify_hash(token))
+        .with_for_update()
+    )
+    now = _now()
+    if row is None or row.consumed_at is not None or row.expires_at <= now:
+        return False
+    row.consumed_at = now
+    user = await session.get(User, row.user_id)
+    if user is None:
+        return False
+    if user.email_verified_at is None:
+        user.email_verified_at = now
+    await session.flush()
+    return True
+
+
+async def request_email_verification(session: AsyncSession, user_id: uuid.UUID) -> bool:
+    """Ask for a (re)send of the verification email. No-op (returns False) if the account has no
+    email or is already verified. Rate-limited at the endpoint."""
+    recip = await email_recipient(session, user_id)
+    if recip is None or recip.verified:
+        return False
+    emit(session, EmailVerificationRequested(user_id=user_id))
+    await session.flush()
+    return True
 
 
 # --------------------------------------------------- QR codes

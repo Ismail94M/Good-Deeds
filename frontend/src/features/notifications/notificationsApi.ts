@@ -77,6 +77,19 @@ export type Preferences = {
   mutes: { people: NotificationActor[]; deeds: { deed_id: string; title_text: string }[] }
 }
 
+/** M6B email categories (docs/M6B-DESIGN.md D149); `account_safety` is always on. */
+export type EmailCategory = 'account_safety' | 'recognition' | 'reviews' | 'moderation'
+
+export type EmailCategoryPref = {
+  id: EmailCategory
+  label: string
+  description: string
+  on: boolean
+  locked: boolean
+}
+
+export type EmailPreferences = { categories: EmailCategoryPref[] }
+
 export type MuteTarget = { type: 'person' | 'deed'; target: string }
 
 export type NotificationsTab = 'all' | 'unread'
@@ -99,6 +112,9 @@ export const notificationsApi = {
   preferences: () => apiGet<Preferences>('/notifications/preferences'),
   setPreference: (category: NotificationCategory, on: boolean) =>
     apiPut<Preferences>('/notifications/preferences', { category, on }),
+  emailPreferences: () => apiGet<EmailPreferences>('/notifications/email-preferences'),
+  setEmailPreference: (category: EmailCategory, on: boolean) =>
+    apiPut<EmailPreferences>('/notifications/email-preferences', { category, on }),
   mute: (data: MuteTarget) => apiPut<void>('/notifications/mutes', data),
   unmute: (data: MuteTarget) => apiDelete('/notifications/mutes', data),
 }
@@ -110,6 +126,7 @@ export const notificationsKeys = {
   lists: ['notifications', 'list'] as const,
   unread: ['notifications', 'unread'] as const,
   prefs: ['notifications', 'prefs'] as const,
+  emailPrefs: ['notifications', 'email-prefs'] as const,
 }
 
 /** The bell's count: on load, on focus and every minute while the tab is visible (D114). */
@@ -194,6 +211,15 @@ export function usePreferences() {
   return useQuery({
     queryKey: notificationsKeys.prefs,
     queryFn: notificationsApi.preferences,
+    retry: false,
+  })
+}
+
+/** M6B: the per-category email settings. */
+export function useEmailPreferences() {
+  return useQuery({
+    queryKey: notificationsKeys.emailPrefs,
+    queryFn: notificationsApi.emailPreferences,
     retry: false,
   })
 }

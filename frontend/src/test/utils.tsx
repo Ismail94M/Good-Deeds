@@ -88,6 +88,7 @@ export function makeMe(overrides: Partial<Me> = {}): Me {
   return {
     id: '00000000-0000-0000-0000-000000000001',
     email: 'asha@example.com',
+    email_verified: true,
     display_name: 'Asha',
     handle: 'asha',
     city: 'Bangalore',

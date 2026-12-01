@@ -26,6 +26,15 @@ class PasswordChanged(DomainEvent):
     changed_at: datetime | None = None
 
 
+class EmailVerificationRequested(DomainEvent):
+    """Send this account a verification email (M6B D140). Emitted on password sign-up and on an
+    explicit resend. notifications enqueues an account-safety email; the send job mints the
+    single-use token at send time (so no plaintext token is stored)."""
+
+    event_type = "identity.email_verification_requested"
+    user_id: uuid.UUID
+
+
 class UserAnonymised(DomainEvent):
     """The account was deleted and anonymised (M2 D8). Class only in M6A: it gets an emitter
     when account deletion is built, and then media removes the picture and notifications the

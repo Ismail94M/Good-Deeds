@@ -86,6 +86,8 @@ class Me(BaseModel):
 
     id: uuid.UUID
     email: str | None
+    # M6B: whether the email address has been verified (gates non-transactional email).
+    email_verified: bool
     display_name: str
     handle: str
     city: str
@@ -156,6 +158,23 @@ class PasswordResetRequest(PhoneVerifyRequest):
 
 class PasswordResetResponse(BaseModel):
     reset: Literal[True] = True
+
+
+class EmailVerifyRequest(BaseModel):
+    token: str = Field(min_length=1, max_length=200)
+
+
+class EmailVerifyResponse(BaseModel):
+    """Neutral: the same shape whether the token was valid or not (no account disclosure)."""
+
+    verified: bool
+
+
+class EmailVerifyResendResponse(BaseModel):
+    """Neutral: ``true`` whenever the request was accepted; never reveals whether a mail went
+    out (already-verified or no-email accounts answer the same)."""
+
+    requested: Literal[True] = True
 
 
 class PhoneStartResponse(BaseModel):

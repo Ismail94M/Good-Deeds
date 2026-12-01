@@ -8,9 +8,10 @@ import { useToast } from '../feed/useToast'
 import {
   notificationsApi,
   notificationsKeys,
+  useEmailPreferences,
   useMute,
   usePreferences,
-  type CategoryPref,
+  type EmailCategory,
   type NotificationCategory,
 } from './notificationsApi'
 
@@ -31,6 +32,7 @@ function prefError(error: unknown): string {
  */
 export function NotificationSettingsPage() {
   const prefs = usePreferences()
+  const emailPrefs = useEmailPreferences()
   const queryClient = useQueryClient()
   const [toast, showToast] = useToast()
   const mute = useMute()
@@ -40,8 +42,15 @@ export function NotificationSettingsPage() {
     onSuccess: (data) => queryClient.setQueryData(notificationsKeys.prefs, data),
     onError: (error) => showToast(prefError(error)),
   })
+  const toggleEmail = useMutation({
+    mutationFn: ({ category, on }: { category: EmailCategory; on: boolean }) =>
+      notificationsApi.setEmailPreference(category, on),
+    onSuccess: (data) => queryClient.setQueryData(notificationsKeys.emailPrefs, data),
+    onError: (error) => showToast(prefError(error)),
+  })
   const peopleId = useId()
   const deedsId = useId()
+  const emailId = useId()
 
   if (prefs.isPending) return <Loading label="Loading your settings…" />
   if (prefs.isError) {
@@ -86,6 +95,31 @@ export function NotificationSettingsPage() {
           </li>
         ))}
       </ul>
+
+      <section aria-labelledby={emailId} className="flex flex-col gap-2">
+        <h2
+          id={emailId}
+          className="text-[13px] font-semibold tracking-wider text-slate-600 uppercase"
+        >
+          Email
+        </h2>
+        <p className="text-sm text-slate-600">
+          Choose which emails we send you. You’ll always see these in the app too.
+        </p>
+        {emailPrefs.data && (
+          <ul className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white">
+            {emailPrefs.data.categories.map((category, index) => (
+              <li key={category.id} className={index > 0 ? 'border-t border-slate-100' : undefined}>
+                <CategorySwitch
+                  category={category}
+                  pending={toggleEmail.isPending && toggleEmail.variables?.category === category.id}
+                  onChange={(on) => toggleEmail.mutate({ category: category.id, on })}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <section aria-labelledby={peopleId} className="flex flex-col gap-2">
         <h2
@@ -174,14 +208,15 @@ function CategorySwitch({
   pending,
   onChange,
 }: {
-  category: CategoryPref
+  category: { id: string; label: string; description: string; on: boolean; locked: boolean }
   pending: boolean
   onChange: (on: boolean) => void
 }) {
   const labelId = useId()
   const descId = useId()
   const note = category.locked
-    ? (LOCKED_NOTE[category.id] ?? 'Always on, so you never miss something important.')
+    ? (LOCKED_NOTE[category.id as NotificationCategory] ??
+      'Always on, so you never miss something important.')
     : null
   return (
     <div className="flex items-start gap-3 px-3.5 py-3.5">
