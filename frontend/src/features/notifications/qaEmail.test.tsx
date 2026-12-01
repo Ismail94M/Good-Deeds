@@ -71,9 +71,7 @@ describe('verify-email banner', () => {
     renderApp('/')
     const resend = await screen.findByRole('button', { name: 'Resend email' })
     await user.click(resend)
-    await waitFor(() =>
-      expect(api.calls('POST /users/me/email/verify/resend')).toHaveLength(1),
-    )
+    await waitFor(() => expect(api.calls('POST /users/me/email/verify/resend')).toHaveLength(1))
     expect(await screen.findByText(/Verification email sent/)).toBeInTheDocument()
   })
 

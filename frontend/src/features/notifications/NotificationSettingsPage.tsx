@@ -109,15 +109,10 @@ export function NotificationSettingsPage() {
         {emailPrefs.data && (
           <ul className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white">
             {emailPrefs.data.categories.map((category, index) => (
-              <li
-                key={category.id}
-                className={index > 0 ? 'border-t border-slate-100' : undefined}
-              >
+              <li key={category.id} className={index > 0 ? 'border-t border-slate-100' : undefined}>
                 <CategorySwitch
                   category={category}
-                  pending={
-                    toggleEmail.isPending && toggleEmail.variables?.category === category.id
-                  }
+                  pending={toggleEmail.isPending && toggleEmail.variables?.category === category.id}
                   onChange={(on) => toggleEmail.mutate({ category: category.id, on })}
                 />
               </li>

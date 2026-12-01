@@ -37,9 +37,7 @@ export function VerifyEmailPage() {
       {verify.isPending && <Loading label="Verifying your email…" />}
       {verified && (
         <>
-          <p className="text-slate-700">
-            Thanks — your email address is verified. You’re all set.
-          </p>
+          <p className="text-slate-700">Thanks — your email address is verified. You’re all set.</p>
           <LinkButton to="/">Go to Good Deeds</LinkButton>
         </>
       )}
