@@ -154,6 +154,14 @@ async def active_admin_ids(session: AsyncSession) -> set[uuid.UUID]:
 
 
 async def get_user_by_handle(session: AsyncSession, handle: str) -> User | None:
+    # PT-002: a NUL byte or lone surrogate (e.g. in a path param) is no valid handle and would
+    # otherwise raise deep in the driver (a 500); treat it as "no such user".
+    if "\x00" in handle:
+        return None
+    try:
+        handle.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
     return await session.scalar(select(User).where(User.handle == handle.lower()))
 
 
