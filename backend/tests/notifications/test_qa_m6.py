@@ -23,7 +23,11 @@ from app.modules.feed.service import (
 from app.modules.fraud._limits import load_fraud
 from app.modules.fraud._reminders import remind_explanations
 from app.modules.fraud.service import MemberReviewUpdate
-from app.modules.identity.service import EmailVerificationRequested, PasswordChanged
+from app.modules.identity.service import (
+    EmailVerificationRequested,
+    PasswordChanged,
+    SignupAttemptedForExistingEmail,
+)
 from app.modules.media.service import (
     AvatarModerationDecided,
     PhotoModerationDecided,
@@ -99,6 +103,8 @@ def test_notifications_hears_exactly_the_catalogue_events() -> None:
         PasswordChanged.event_type,
         # M6B: enqueues the verification email (account-safety, no in-app row).
         EmailVerificationRequested.event_type,
+        # PT-003: tells the existing owner an email was used to try to sign up.
+        SignupAttemptedForExistingEmail.event_type,
         MemberReviewUpdate.event_type,
         "fraud.reviews_seen",
     }

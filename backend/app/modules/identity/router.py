@@ -34,6 +34,7 @@ from app.modules.identity.schemas import (
     PublicProfile,
     QrCodeResponse,
     SignupRequest,
+    SignupResponse,
     TokenResponse,
 )
 from app.modules.identity.service import CurrentUser, DeviceId, OptionalUser
@@ -92,20 +93,25 @@ async def auth_config() -> AuthConfig:
 
 
 @router.post(
-    "/auth/signup", response_model=TokenResponse, status_code=status.HTTP_201_CREATED, tags=["auth"]
+    "/auth/signup",
+    response_model=SignupResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    tags=["auth"],
 )
 async def signup(
     data: SignupRequest,
     request: Request,
-    response: Response,
     session: Session,
-    device_id: DeviceId,
     limiter: Limiter,
-) -> TokenResponse:
+) -> SignupResponse:
+    """Verify-first sign-up (PT-003): never starts a session and never reveals whether the email
+    is already registered. A new email creates an unverified account and sends a verification
+    email; an existing email tells the owner out-of-band. Both return this same neutral body."""
     limits = await load_limits(session)
     await limiter.hit(f"signup:ip:{client_ip(request)}", limits.rate_signup_ip)
-    user = await service.register_with_password(session, data)
-    return await _start_session(session, response, user, device_id)
+    await service.register_with_password(session, data)
+    await session.commit()
+    return SignupResponse()
 
 
 @router.post("/auth/login", response_model=TokenResponse, tags=["auth"])

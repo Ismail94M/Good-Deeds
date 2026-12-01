@@ -1,7 +1,7 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
-import { makeMe, mockApi, NOT_ONBOARDED, renderApp, TOKEN } from '../../test/utils'
+import { mockApi, renderApp } from '../../test/utils'
 
 function yearsAgo(years: number, extraDays = 0): string {
   const d = new Date()
@@ -82,17 +82,17 @@ describe('SignupPage', () => {
     expect(screen.getByLabelText('Handle')).toHaveAttribute('aria-invalid', 'true')
   })
 
-  it('signs up with the exact API fields and moves on to onboarding', async () => {
+  it('posts the exact API fields and shows a neutral confirmation (no session)', async () => {
+    // PT-003: verify-first sign-up returns a neutral 202 and starts no session.
     const api = mockApi({
-      'POST /auth/signup': { status: 201, body: TOKEN },
-      'GET /users/me': { body: makeMe({ onboarding: NOT_ONBOARDED, phone_e164: null }) },
+      'POST /auth/signup': { status: 202, body: { detail: 'Check your inbox.' } },
     })
     const user = userEvent.setup()
     const { router } = renderApp('/signup')
     await fillValidForm(user)
     await user.click(screen.getByRole('button', { name: 'Sign up' }))
 
-    await waitFor(() => expect(router.state.location.pathname).toBe('/onboarding'))
+    expect(await screen.findByRole('heading', { name: 'Check your email' })).toBeInTheDocument()
     expect(api.calls('POST /auth/signup')[0].body).toEqual({
       display_name: 'Asha Rao',
       handle: 'asha',
@@ -102,8 +102,9 @@ describe('SignupPage', () => {
       accept_terms: true,
       accept_privacy: true,
     })
-    expect(api.calls('GET /users/me')[0].headers.get('Authorization')).toBe('Bearer access-1')
-    expect(await screen.findByRole('heading', { name: 'Verify your phone' })).toBeInTheDocument()
+    // No session was started and the user was not redirected into the app.
+    expect(api.calls('GET /users/me')).toHaveLength(0)
+    expect(router.state.location.pathname).toBe('/signup')
   })
 
   it('links the Terms and Privacy Notice from the consent boxes', async () => {

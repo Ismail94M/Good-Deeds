@@ -7,7 +7,8 @@ export type AuthContextValue = {
   /** True while we check for an existing session on app load. */
   isLoading: boolean
   login: (email: string, password: string) => Promise<Me>
-  signup: (data: SignupRequest) => Promise<Me>
+  /** PT-003: verify-first sign-up creates the account but starts no session. */
+  signup: (data: SignupRequest) => Promise<void>
   oauthLogin: (provider: OAuthProvider, token: string) => Promise<Me>
   logout: () => Promise<void>
   /** Re-fetch /users/me. */

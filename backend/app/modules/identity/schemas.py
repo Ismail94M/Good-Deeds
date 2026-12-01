@@ -160,6 +160,16 @@ class PasswordResetResponse(BaseModel):
     reset: Literal[True] = True
 
 
+class SignupResponse(BaseModel):
+    """Neutral sign-up result (PT-003): identical whether or not the email already has an
+    account, and it never starts a session (sign-up is verify-first)."""
+
+    detail: str = (
+        "If this email can be used, we've sent a message with the next step. "
+        "Please check your inbox."
+    )
+
+
 class EmailVerifyRequest(BaseModel):
     token: str = Field(min_length=1, max_length=200)
 

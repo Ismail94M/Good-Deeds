@@ -35,9 +35,9 @@ const EMPTY: Values = {
   accept_privacy: false,
 }
 
-/** Which form field an API error code belongs to. */
+/** Which form field an API error code belongs to. (PT-003: sign-up no longer returns
+ * `email_taken` — an existing email gets the same neutral success as a new one.) */
 const CODE_FIELDS: Record<string, Field> = {
-  email_taken: 'email',
   handle_taken: 'handle',
   underage: 'date_of_birth',
 }
@@ -49,6 +49,7 @@ export function SignupPage() {
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({})
   const [formError, setFormError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  const [done, setDone] = useState(false)
 
   function update(patch: Partial<Values>) {
     setValues((v) => ({ ...v, ...patch }))
@@ -79,7 +80,8 @@ export function SignupPage() {
 
     setSubmitting(true)
     try {
-      // RedirectIfAuthed sends the user on to onboarding once they're signed in.
+      // PT-003: verify-first sign-up. No session is returned; show a neutral confirmation and
+      // let the user open the email link, then sign in.
       await signup({
         display_name: values.display_name.trim(),
         handle: values.handle.trim(),
@@ -89,6 +91,7 @@ export function SignupPage() {
         accept_terms: true,
         accept_privacy: true,
       })
+      setDone(true)
     } catch (err) {
       if (err instanceof ApiError) {
         const field = err.code ? CODE_FIELDS[err.code] : undefined
@@ -102,6 +105,24 @@ export function SignupPage() {
   }
 
   const query = params.size ? `?${params.toString()}` : ''
+
+  if (done) {
+    return (
+      <AuthShell title="Check your email" intro="You're almost there.">
+        <div className="space-y-4">
+          <p className="text-slate-700">
+            If this email can be used, we’ve sent a message to{' '}
+            <span className="font-semibold">{values.email.trim()}</span> with a link to confirm your
+            address.
+          </p>
+          <p className="text-slate-700">
+            Open it to finish setting up, then sign in. Already confirmed?
+          </p>
+          <TextLink to={`/login${query}`}>Go to sign in</TextLink>
+        </div>
+      </AuthShell>
+    )
+  }
 
   return (
     <AuthShell

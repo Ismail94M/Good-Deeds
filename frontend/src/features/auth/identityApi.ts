@@ -55,6 +55,9 @@ export type SignupRequest = {
   accept_privacy: true
 }
 
+/** PT-003: verify-first sign-up returns a neutral result and no session. */
+export type SignupResult = { detail: string }
+
 export type AgeAndConsent = {
   date_of_birth: string
   accept_terms: true

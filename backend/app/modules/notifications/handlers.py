@@ -40,6 +40,7 @@ from app.modules.notifications._limits import NotificationsConfig, load_notifica
 from app.modules.notifications._write import Notice, notify
 from app.modules.notifications.models import (
     EMAIL_VERIFICATION_KIND,
+    SIGNUP_EXISTS_KIND,
     EmailCategory,
     Notification,
     NotificationDedupe,
@@ -401,6 +402,17 @@ async def on_email_verification_requested(
     token at send time, so no plaintext token is stored (D140/D150). No in-app row."""
     await enqueue_account_email(
         session, event.user_id, EMAIL_VERIFICATION_KIND, EmailCategory.ACCOUNT_SAFETY
+    )
+
+
+@subscribe(identity.SignupAttemptedForExistingEmail)
+async def on_signup_existing_email(
+    session: AsyncSession, event: identity.SignupAttemptedForExistingEmail
+) -> None:
+    """PT-003: someone tried to sign up with an email that already has an account. Tell the real
+    owner out-of-band (account-safety email); the HTTP response stayed neutral. No in-app row."""
+    await enqueue_account_email(
+        session, event.user_id, SIGNUP_EXISTS_KIND, EmailCategory.ACCOUNT_SAFETY
     )
 
 

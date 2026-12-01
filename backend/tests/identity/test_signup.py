@@ -10,7 +10,6 @@ from app.core.sms import ConsoleSmsProvider
 from app.modules.identity import service
 from app.modules.identity.models import Consent, DoerCode, User
 from tests.identity.helpers import (
-    REFRESH_COOKIE,
     ist_today,
     onboard_phone,
     set_cookie,
@@ -21,24 +20,23 @@ from tests.identity.helpers import (
 )
 
 
-async def test_signup_happy_path_returns_token_and_refresh_cookie(client: AsyncClient) -> None:
+async def test_signup_is_neutral_and_starts_no_session(client: AsyncClient) -> None:
+    """PT-003: verify-first sign-up returns a neutral 202 with no token and no refresh cookie.
+    The account is created and can then log in."""
     payload = signup_payload()
     response = await client.post("/api/auth/signup", json=payload)
 
-    assert response.status_code == 201, response.text
+    assert response.status_code == 202, response.text
     body = response.json()
-    assert body["token_type"] == "bearer"
-    assert body["access_token"]
-    cookie = set_cookie(response)
-    assert cookie is not None
-    assert cookie.key == REFRESH_COOKIE
-    assert cookie["httponly"] is True
-    assert cookie["path"] == "/api/auth"
-    assert cookie["samesite"].lower() == "lax"
-    assert cookie.value
+    assert "access_token" not in body
+    assert set_cookie(response) is None, "sign-up must not start a session (PT-003)"
 
+    login = await client.post(
+        "/api/auth/login", json={"email": payload["email"], "password": payload["password"]}
+    )
+    assert login.status_code == 200, login.text
     me = await client.get(
-        "/api/users/me", headers={"Authorization": f"Bearer {body['access_token']}"}
+        "/api/users/me", headers={"Authorization": f"Bearer {login.json()['access_token']}"}
     )
     assert me.status_code == 200
     assert me.json()["handle"] == payload["handle"]
@@ -55,11 +53,28 @@ async def test_signup_stores_lowercased_email_and_handle(
     assert user.password_hash is not None and "correct-horse" not in user.password_hash
 
 
-async def test_duplicate_email_is_case_insensitive(client: AsyncClient) -> None:
-    await signup(client, email="dup@example.com")
+async def test_duplicate_email_is_neutral_and_notifies_owner(
+    client: AsyncClient, session: AsyncSession
+) -> None:
+    """PT-003: a sign-up on an existing email is indistinguishable from a fresh one (same 202,
+    no session, no email_taken), creates no second account, and tells the real owner by email."""
+    first = await signup(client, email="dup@example.com")
     response = await client.post("/api/auth/signup", json=signup_payload(email="DUP@Example.com"))
-    assert response.status_code == 409
-    assert response.json()["code"] == "email_taken"
+    assert response.status_code == 202
+    assert set_cookie(response) is None
+    assert "access_token" not in response.json()
+    assert "code" not in response.json()  # no email_taken signal
+
+    events = (
+        await session.scalars(
+            select(OutboxEvent).where(
+                OutboxEvent.event_type == "identity.signup_attempted_for_existing_email"
+            )
+        )
+    ).all()
+    assert any(e.payload.get("user_id") == str(first.user_id) for e in events)
+    owners = (await session.scalars(select(User.id).where(User.email == "dup@example.com"))).all()
+    assert len(owners) == 1  # no second account created
 
 
 async def test_duplicate_handle_is_case_insensitive(client: AsyncClient) -> None:
@@ -88,7 +103,7 @@ async def test_password_under_10_characters_rejected(client: AsyncClient) -> Non
     response = await client.post("/api/auth/signup", json=signup_payload(password="123456789"))
     assert response.status_code == 422
     ok = await client.post("/api/auth/signup", json=signup_payload(password="1234567890"))
-    assert ok.status_code == 201
+    assert ok.status_code == 202
 
 
 @pytest.mark.parametrize("field", ["accept_terms", "accept_privacy"])
@@ -105,7 +120,7 @@ async def test_exact_18th_birthday_passes(client: AsyncClient) -> None:
     response = await client.post(
         "/api/auth/signup", json=signup_payload(date_of_birth=dob.isoformat())
     )
-    assert response.status_code == 201, response.text
+    assert response.status_code == 202, response.text
 
 
 async def test_day_before_18th_birthday_fails(client: AsyncClient, session: AsyncSession) -> None:
