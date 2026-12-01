@@ -12,6 +12,8 @@ export type OnboardingStatus = {
 export type Me = {
   id: string
   email: string | null
+  /** M6B: whether the email is verified (gates non-transactional email). */
+  email_verified: boolean
   display_name: string
   handle: string
   city: string
@@ -110,6 +112,8 @@ export const identityApi = {
     apiPost<{ reset: true }>('/auth/password/reset', data),
   me: () => apiGet<Me>('/users/me'),
   updateMe: (data: ProfileUpdate) => apiPatch<Me>('/users/me', data),
+  verifyEmail: (token: string) => apiPost<{ verified: boolean }>('/auth/email/verify', { token }),
+  resendVerification: () => apiPost<{ requested: true }>('/users/me/email/verify/resend'),
   ageConsent: (data: AgeAndConsent) => apiPost<Me>('/users/me/age-consent', data),
   phoneStart: (phone: string) => apiPost<PhoneStartResponse>('/users/me/phone/start', { phone }),
   phoneVerify: (phone: string, code: string) =>

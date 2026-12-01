@@ -276,6 +276,7 @@ async def me(session: AsyncSession, user: User) -> Me:
     return Me(
         id=user.id,
         email=user.email,
+        email_verified=user.email_verified_at is not None,
         display_name=user.display_name,
         handle=user.handle,
         city=user.city,

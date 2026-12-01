@@ -86,6 +86,8 @@ class Me(BaseModel):
 
     id: uuid.UUID
     email: str | None
+    # M6B: whether the email address has been verified (gates non-transactional email).
+    email_verified: bool
     display_name: str
     handle: str
     city: str
