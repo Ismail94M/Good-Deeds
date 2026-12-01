@@ -35,6 +35,15 @@ class EmailVerificationRequested(DomainEvent):
     user_id: uuid.UUID
 
 
+class SignupAttemptedForExistingEmail(DomainEvent):
+    """A password sign-up used an email that already has an account (PT-003). The HTTP response
+    is neutral; the existing owner is told out-of-band by email. ``user_id`` is the existing
+    account's owner, never disclosed to the caller."""
+
+    event_type = "identity.signup_attempted_for_existing_email"
+    user_id: uuid.UUID
+
+
 class UserAnonymised(DomainEvent):
     """The account was deleted and anonymised (M2 D8). Class only in M6A: it gets an emitter
     when account deletion is built, and then media removes the picture and notifications the

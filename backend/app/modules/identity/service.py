@@ -49,6 +49,7 @@ from app.modules.identity.events import (
     EmailVerificationRequested,
     PasswordChanged,
     PhoneVerified,
+    SignupAttemptedForExistingEmail,
     UserAnonymised,
     UserRegistered,
 )
@@ -84,6 +85,7 @@ __all__ = [
     # Re-exported for subscribers (M6A §3.1 + M6B email): events other modules handle.
     "EmailVerificationRequested",
     "PasswordChanged",
+    "SignupAttemptedForExistingEmail",
     "UserAnonymised",
     # Names, handles and picture references (``public_summaries``).
     "UserSummary",
@@ -152,6 +154,14 @@ async def active_admin_ids(session: AsyncSession) -> set[uuid.UUID]:
 
 
 async def get_user_by_handle(session: AsyncSession, handle: str) -> User | None:
+    # PT-002: a NUL byte or lone surrogate (e.g. in a path param) is no valid handle and would
+    # otherwise raise deep in the driver (a 500); treat it as "no such user".
+    if "\x00" in handle:
+        return None
+    try:
+        handle.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
     return await session.scalar(select(User).where(User.handle == handle.lower()))
 
 
@@ -331,6 +341,11 @@ async def _ensure_doer_code(session: AsyncSession, user: User) -> DoerCode:
     raise RuntimeError("Could not allocate a unique short ID")
 
 
+def _is_email_conflict(exc: IntegrityError) -> bool:
+    """A concurrent sign-up won the email (PT-003: stay neutral for the email case)."""
+    return "uq_users_email" in str(exc.orig)
+
+
 def _unique_violation(exc: IntegrityError) -> Conflict:
     text = str(exc.orig)
     if "uq_users_handle" in text:
@@ -342,12 +357,21 @@ def _unique_violation(exc: IntegrityError) -> Conflict:
     return Conflict("That conflicts with an existing account.", code="conflict")
 
 
-async def register_with_password(session: AsyncSession, data: SignupRequest) -> User:
+async def register_with_password(session: AsyncSession, data: SignupRequest) -> User | None:
+    """Register a password account, or, when the email already exists, do nothing visible and
+    tell the existing owner by email (PT-003: the HTTP response must not reveal whether an email
+    is registered). Returns the new ``User``, or ``None`` when the email was already taken. The
+    caller never starts a session from this (sign-up is verify-first), so new and existing emails
+    produce the same neutral response."""
     email = data.email.lower()
-    if await session.scalar(select(User.id).where(User.email == email)):
-        raise Conflict(
-            "An account with this email already exists. Try logging in.", code="email_taken"
-        )
+    existing_id = await session.scalar(select(User.id).where(User.email == email))
+    if existing_id is not None:
+        # Spend the same work as a real sign-up so timing doesn't reveal the account, then tell
+        # the real owner out-of-band. No row is created and nothing is returned to the caller.
+        await hash_password(data.password)
+        emit(session, SignupAttemptedForExistingEmail(user_id=existing_id))
+        await session.flush()
+        return None
     if await _handle_taken(session, data.handle):
         raise Conflict("That handle is taken. Please choose another.", code="handle_taken")
     if not is_adult(data.date_of_birth):
@@ -362,7 +386,10 @@ async def register_with_password(session: AsyncSession, data: SignupRequest) -> 
     session.add(user)
     try:
         await session.flush()
-    except IntegrityError as exc:  # a concurrent signup took the email or handle
+    except IntegrityError as exc:  # a concurrent sign-up took the email or handle
+        # A concurrent email winner is treated like the duplicate case above: stay neutral.
+        if _is_email_conflict(exc):
+            return None
         raise _unique_violation(exc) from exc
     await _record_age_and_consent(session, user, data)
     await _ensure_doer_code(session, user)

@@ -20,6 +20,7 @@ from app.modules.identity.models import User
 from app.modules.notifications import _email, _sns
 from app.modules.notifications._limits import NotificationsConfig, load_notifications
 from app.modules.notifications.models import (
+    SIGNUP_EXISTS_KIND,
     EmailCategory,
     EmailDeliveryStatus,
     EmailSuppressionReason,
@@ -136,6 +137,21 @@ async def test_unverified_recipient_non_transactional_is_skipped(session: AsyncS
     assert delivery.status == EmailDeliveryStatus.SKIPPED
     assert delivery.failure_reason == "unverified"
     assert provider.sent == []
+
+
+async def test_signup_exists_email_renders_and_sends(session: AsyncSession) -> None:
+    # PT-003: the "you already have an account" email to an existing owner (account-safety).
+    (recipient,) = await members(session, 1)
+    await set_email(session, recipient, "owner@example.com", verified=False)
+    await _email.enqueue_account_email(
+        session, recipient.user_id, SIGNUP_EXISTS_KIND, EmailCategory.ACCOUNT_SAFETY
+    )
+    delivery = (await deliveries_for(session, recipient))[0]
+    provider = FakeProvider()
+    await _email.process(session, provider, delivery, await _config(session), datetime.now(UTC))
+    assert delivery.status == EmailDeliveryStatus.SENT
+    assert "already have" in provider.sent[0].text_body.lower()
+    assert "List-Unsubscribe" not in provider.sent[0].headers  # transactional
 
 
 async def test_account_safety_sends_even_when_unverified(session: AsyncSession) -> None:

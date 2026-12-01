@@ -26,6 +26,18 @@ RESERVED_HANDLES = frozenset(
 )
 
 
+def _safe_text(value: str) -> str:
+    """PT-002: reject text that would blow up later (a NUL byte Postgres refuses, or a lone
+    UTF-16 surrogate that can't encode to UTF-8), so these become a clean 422 not a 500."""
+    if "\x00" in value:
+        raise ValueError("must not contain NUL characters")
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise ValueError("must be valid Unicode text") from exc
+    return value
+
+
 def _check_handle(value: str) -> str:
     value = value.lower()
     if value in RESERVED_HANDLES:
@@ -42,8 +54,16 @@ Handle = Annotated[
     ),
     AfterValidator(_check_handle),
 ]
-DisplayName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
-Password = Annotated[str, StringConstraints(min_length=10, max_length=128)]
+DisplayName = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=60),
+    AfterValidator(_safe_text),
+]
+Password = Annotated[
+    str, StringConstraints(min_length=10, max_length=128), AfterValidator(_safe_text)
+]
+# PT-002: an email that passes format checks but carries a NUL / lone surrogate still 422s here.
+SafeEmail = Annotated[EmailStr, AfterValidator(_safe_text)]
 
 
 class AgeAndConsent(BaseModel):
@@ -53,15 +73,17 @@ class AgeAndConsent(BaseModel):
 
 
 class SignupRequest(AgeAndConsent):
-    email: EmailStr
+    email: SafeEmail
     password: Password
     display_name: DisplayName
     handle: Handle
 
 
 class LoginRequest(BaseModel):
-    email: EmailStr
-    password: Annotated[str, StringConstraints(min_length=1, max_length=128)]
+    email: SafeEmail
+    password: Annotated[
+        str, StringConstraints(min_length=1, max_length=128), AfterValidator(_safe_text)
+    ]
 
 
 class OAuthLoginRequest(BaseModel):
@@ -128,8 +150,20 @@ class UserSummary(BaseModel):
 class ProfileUpdate(BaseModel):
     display_name: DisplayName | None = None
     handle: Handle | None = None
-    area: Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)] | None = None
-    bio: Annotated[str, StringConstraints(strip_whitespace=True, max_length=280)] | None = None
+    area: (
+        Annotated[
+            str, StringConstraints(strip_whitespace=True, max_length=80), AfterValidator(_safe_text)
+        ]
+        | None
+    ) = None
+    bio: (
+        Annotated[
+            str,
+            StringConstraints(strip_whitespace=True, max_length=280),
+            AfterValidator(_safe_text),
+        ]
+        | None
+    ) = None
 
 
 class PhoneStartRequest(BaseModel):
@@ -158,6 +192,16 @@ class PasswordResetRequest(PhoneVerifyRequest):
 
 class PasswordResetResponse(BaseModel):
     reset: Literal[True] = True
+
+
+class SignupResponse(BaseModel):
+    """Neutral sign-up result (PT-003): identical whether or not the email already has an
+    account, and it never starts a session (sign-up is verify-first)."""
+
+    detail: str = (
+        "If this email can be used, we've sent a message with the next step. "
+        "Please check your inbox."
+    )
 
 
 class EmailVerifyRequest(BaseModel):

@@ -22,6 +22,7 @@ from tests.identity.helpers import (
     otp_from,
     publish_limits,
     refresh,
+    register_only,
     signup,
     signup_payload,
     start_phone,
@@ -45,16 +46,16 @@ async def other_ip(client: AsyncClient) -> AsyncIterator[AsyncClient]:
 async def test_login_limited_per_ip(
     client: AsyncClient, other_ip: AsyncClient, session: AsyncSession
 ) -> None:
-    s = await signup(client)
-    assert s.email is not None
+    # register_only: create the account without logging in, so set-up spends no login budget.
+    email = await register_only(client)
     await publish_limits(session, rate_login_ip="3/900")
     for i in range(3):
         response = await login(client, f"nobody{i}@example.com")
         assert response.status_code == 401
     # Over the limit even with the right password and a fresh email.
-    assert _limited(await login(client, s.email))
+    assert _limited(await login(client, email))
     # Another IP is unaffected.
-    assert (await login(other_ip, s.email)).status_code == 200
+    assert (await login(other_ip, email)).status_code == 200
 
 
 async def test_login_limited_per_email(
@@ -63,7 +64,7 @@ async def test_login_limited_per_email(
     session: AsyncSession,
     rate_limiter: InMemoryRateLimiter,
 ) -> None:
-    s = await signup(client, email="target@example.com")
+    await register_only(client, email="target@example.com")
     await publish_limits(session, rate_login_email="2/900")
     assert (await login(client, "target@example.com", "wrong-password")).status_code == 401
     assert (await login(other_ip, "TARGET@example.com", "wrong-password")).status_code == 401
@@ -71,10 +72,8 @@ async def test_login_limited_per_email(
     assert _limited(await login(other_ip, "Target@Example.com", PASSWORD))
     assert any(key.startswith("login:email:target@example.com") for key, _ in rate_limiter.counts)
     # Other accounts can still log in.
-    other = await signup(client)
-    assert other.email is not None
-    assert (await login(client, other.email)).status_code == 200
-    assert s.email == "target@example.com"
+    other_email = await register_only(client)
+    assert (await login(client, other_email)).status_code == 200
 
 
 async def test_signup_limited_per_ip(
@@ -82,10 +81,10 @@ async def test_signup_limited_per_ip(
 ) -> None:
     await publish_limits(session, rate_signup_ip="2/3600")
     for _ in range(2):
-        assert (await client.post("/api/auth/signup", json=signup_payload())).status_code == 201
+        assert (await client.post("/api/auth/signup", json=signup_payload())).status_code == 202
     assert _limited(await client.post("/api/auth/signup", json=signup_payload()))
     # Another IP still works.
-    assert (await other_ip.post("/api/auth/signup", json=signup_payload())).status_code == 201
+    assert (await other_ip.post("/api/auth/signup", json=signup_payload())).status_code == 202
 
 
 async def test_oauth_limited_per_ip(

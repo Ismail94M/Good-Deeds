@@ -385,8 +385,10 @@ class EmailSuppressionSource(StrEnum):
     ADMIN = "admin"
 
 
-# A synthetic delivery "kind" for the verification email, which has no in-app notification row.
+# Synthetic delivery "kinds" for account-safety emails that have no in-app notification row.
 EMAIL_VERIFICATION_KIND = "email_verification"
+# PT-003: sent to an existing owner when someone tries to sign up with their email.
+SIGNUP_EXISTS_KIND = "signup_exists"
 
 # Which in-app kinds email, and under which email category (§4, D141/D149). password_changed is
 # account_safety (always emailed); the rest are opt-out. Kinds absent here never email.

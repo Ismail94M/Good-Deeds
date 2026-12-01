@@ -30,6 +30,7 @@ from app.modules.notifications._write import ist_day
 from app.modules.notifications.models import (
     EMAIL_TRANSACTIONAL,
     EMAIL_VERIFICATION_KIND,
+    SIGNUP_EXISTS_KIND,
     EmailCategory,
     EmailDeliveryStatus,
     EmailSuppression,
@@ -276,6 +277,16 @@ _TEMPLATES: dict[str, _Template] = {
             f"Welcome to {_APP}! Please confirm this email address by opening the link below.\n\n"
             "{verify_link}\n\n"
             "The link expires soon. If you didn't create an account, you can ignore this email."
+        ),
+    ),
+    SIGNUP_EXISTS_KIND: _Template(
+        subject=f"You already have a {_APP} account",
+        body=(
+            f"Someone just tried to create a {_APP} account with this email address, but you "
+            "already have one.\n\n"
+            "If this was you, simply sign in at {app_link} — or reset your password if you've "
+            "forgotten it.\n\n"
+            "If it wasn't you, no new account was created and you can safely ignore this email."
         ),
     ),
     NotificationKind.PASSWORD_CHANGED.value: _Template(

@@ -126,11 +126,24 @@ def session_from(
 
 
 async def signup(client: AsyncClient, device_id: str | None = None, **overrides: Any) -> Session:
+    """Create an account and return a signed-in session. Sign-up is verify-first (PT-003): it
+    answers a neutral 202 and never starts a session, so this helper logs in afterwards."""
     payload = signup_payload(**overrides)
     headers = {"X-Device-Id": device_id} if device_id else {}
     response = await client.post("/api/auth/signup", json=payload, headers=headers)
-    assert response.status_code == 201, response.text
-    return session_from(response, payload["email"].lower(), payload["handle"].lower())
+    assert response.status_code == 202, response.text
+    login_response = await login(client, payload["email"], payload["password"], device_id)
+    assert login_response.status_code == 200, login_response.text
+    return session_from(login_response, payload["email"].lower(), payload["handle"].lower())
+
+
+async def register_only(client: AsyncClient, **overrides: Any) -> str:
+    """Create an account (verify-first 202) without logging in; returns the lowercased email.
+    Use when a test needs an account to exist but must not spend login rate-limit budget."""
+    payload = signup_payload(**overrides)
+    response = await client.post("/api/auth/signup", json=payload)
+    assert response.status_code == 202, response.text
+    return str(payload["email"]).lower()
 
 
 async def login(

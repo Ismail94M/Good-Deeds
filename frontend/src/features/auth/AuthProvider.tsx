@@ -73,7 +73,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user: data ?? null,
       isLoading: isPending,
       login: (email, password) => startSession(identityApi.login(email, password)),
-      signup: (form) => startSession(identityApi.signup(form)),
+      // PT-003: sign-up returns a neutral result and no session; the user verifies then logs in.
+      signup: async (form) => {
+        await identityApi.signup(form)
+      },
       oauthLogin: (provider, token) => startSession(identityApi.oauth(provider, token)),
       logout: async () => {
         try {
