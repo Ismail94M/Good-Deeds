@@ -115,6 +115,14 @@ class ConcentrationRules(_Frozen):
     min_doer_points: int = Field(ge=0)
 
 
+class SharedDeviceRules(_Frozen):
+    """PT-004: a doer whose counted QR verifications in ``window_days`` come from at least
+    ``min_distinct_reporters`` distinct reporters sharing one device or network (star farming)."""
+
+    window_days: WindowDays
+    min_distinct_reporters: int = Field(ge=2, le=1000)
+
+
 class InviteAnomalyRules(_Frozen):
     """Typed now for the deferred invite-anomaly detector (D87, §4.5); nothing reads them in M5."""
 
@@ -152,6 +160,7 @@ class FraudConfig(RuntimeConfig):
     reciprocal: ReciprocalRules
     ring: RingRules
     concentration: ConcentrationRules
+    shared_device: SharedDeviceRules
     invite_anomaly: InviteAnomalyRules
     # D90: an admin with a verified deed with a subject in this many days is conflicted.
     coi_lookback_days: WindowDays

@@ -87,6 +87,8 @@ class FlagCaseType(StrEnum):
     CONCENTRATION = "concentration"
     INVITE_ANOMALY = "invite_anomaly"
     CONTENT = "content"
+    # PT-004: a doer whose verifications cluster on a shared device / network (star farming).
+    SHARED_DEVICE = "shared_device"
 
 
 class FlagCaseStatus(StrEnum):

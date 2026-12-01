@@ -121,7 +121,7 @@ def test_findings_carry_numbers_and_codes_only() -> None:
 
 def test_registry_names_are_unique_and_valid() -> None:
     names = [d.name for d in detectors.DETECTORS]
-    assert names == ["reciprocal", "ring"]
+    assert names == ["reciprocal", "ring", "shared_device"]
     assert detectors.detector_by_name("ring") is detectors.DETECTORS[1]
     assert detectors.detector_by_name("nope") is None
 

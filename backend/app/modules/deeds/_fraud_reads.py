@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
-from sqlalchemy import ColumnElement, or_, select
+from sqlalchemy import ColumnElement, distinct, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -149,6 +149,82 @@ async def pair_signals(session: AsyncSession, pairs: Iterable[Pair]) -> dict[Pai
         )
         for r, d in wanted
     }
+
+
+@dataclass(frozen=True)
+class DeviceCluster:
+    """PT-004: a group of a doer's reporters whose verifying scans share one device or network.
+    Only user and deed ids come back; the device/network hash is grouped on in SQL and never
+    leaves this module (D95 / privacy rule)."""
+
+    by: Literal["device", "network"]
+    reporter_ids: frozenset[uuid.UUID]
+    deed_ids: frozenset[uuid.UUID]
+
+
+async def _clusters_by_column(
+    session: AsyncSession,
+    *,
+    doer_id: uuid.UUID,
+    since: datetime,
+    until: datetime,
+    column: str,
+    label: Literal["device", "network"],
+    min_reporters: int,
+) -> list[DeviceCluster]:
+    col = getattr(QrScan, column)
+    stmt = (
+        select(func.array_agg(distinct(Deed.reporter_user_id)), func.array_agg(distinct(Deed.id)))
+        .select_from(Deed)
+        .join(QrScan, QrScan.id == Deed.scan_id)
+        .where(
+            Deed.status == DeedStatus.VERIFIED,
+            Deed.doer_user_id == doer_id,
+            Deed.verified_at >= since,
+            Deed.verified_at <= until,
+            Deed.counts_for_points.is_(True),
+            col.is_not(None),
+        )
+        .group_by(col)
+        .having(func.count(distinct(Deed.reporter_user_id)) >= min_reporters)
+    )
+    rows = await session.execute(stmt)
+    return [
+        DeviceCluster(by=label, reporter_ids=frozenset(reporters), deed_ids=frozenset(deeds))
+        for reporters, deeds in rows
+    ]
+
+
+async def doer_witness_device_clusters(
+    session: AsyncSession,
+    *,
+    doer_id: uuid.UUID,
+    since: datetime,
+    until: datetime,
+    min_distinct_reporters: int,
+) -> list[DeviceCluster]:
+    """Groups of at least ``min_distinct_reporters`` distinct reporters whose counted QR
+    verifications of ``doer_id`` in ``[since, until]`` share one ``device_hash`` or ``ip_hash``
+    (PT-004 star farming). The hashes are compared in the database and never returned."""
+    device = await _clusters_by_column(
+        session,
+        doer_id=doer_id,
+        since=since,
+        until=until,
+        column="device_hash",
+        label="device",
+        min_reporters=min_distinct_reporters,
+    )
+    network = await _clusters_by_column(
+        session,
+        doer_id=doer_id,
+        since=since,
+        until=until,
+        column="ip_hash",
+        label="network",
+        min_reporters=min_distinct_reporters,
+    )
+    return device + network
 
 
 async def related_users(
