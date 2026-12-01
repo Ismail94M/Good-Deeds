@@ -8,6 +8,7 @@ all read it at call time, so adding a detector is: a new file here, one entry be
 from app.modules.fraud.detectors.base import Detector, Finding, SweepResult, SweepWindow
 from app.modules.fraud.detectors.reciprocal import ReciprocalDetector
 from app.modules.fraud.detectors.ring import RingDetector
+from app.modules.fraud.detectors.shared_device import SharedDeviceDetector
 
 __all__ = [
     "DETECTORS",
@@ -21,6 +22,7 @@ __all__ = [
 DETECTORS: list[Detector] = [
     ReciprocalDetector(),
     RingDetector(),
+    SharedDeviceDetector(),
 ]
 
 

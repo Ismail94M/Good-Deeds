@@ -17,9 +17,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.modules.deeds._areas import DEFAULT_AREA_NAME
 from app.modules.deeds._common import ist_month
 from app.modules.deeds._fraud_reads import (
+    DeviceCluster,
     Edge,
     EdgeMatch,
     PairSignals,
+    doer_witness_device_clusters,
     pair_signals,
     related_users,
     verified_edges,
@@ -61,6 +63,7 @@ __all__ = [
     "DeedView",
     "DeedWithdrawn",
     # Fraud reads and the fraud rejection (docs/M5-DESIGN.md §3.1, D89)
+    "DeviceCluster",
     "Edge",
     "EdgeMatch",
     "PairSignals",
@@ -75,6 +78,7 @@ __all__ = [
     "deed_region",
     "deeds_for_doer",
     "default_region",
+    "doer_witness_device_clusters",
     "get_deed",
     "get_deeds",
     "pair_ordinal",
