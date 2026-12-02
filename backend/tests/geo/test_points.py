@@ -68,9 +68,7 @@ async def test_point_is_inside_ward_and_not_the_true_location(
     assert inside is True
 
 
-async def test_point_is_stable_across_requests(
-    session: AsyncSession, client: AsyncClient
-) -> None:
+async def test_point_is_stable_across_requests(session: AsyncSession, client: AsyncClient) -> None:
     await _set_geo(session, min_ward_points=1, per_doer_ward_cap=10)
     doer, r1 = await members(session, 2)
     (a1, name1), _ = await _two_areas(session)
@@ -100,9 +98,7 @@ async def test_ward_below_threshold_shows_no_points(
     assert len(_for_area(pts, name2)) == 0
 
 
-async def test_per_doer_cap_limits_points(
-    session: AsyncSession, client: AsyncClient
-) -> None:
+async def test_per_doer_cap_limits_points(session: AsyncSession, client: AsyncClient) -> None:
     await _set_geo(session, min_ward_points=1, per_doer_ward_cap=2)
     doer, r1 = await members(session, 2)
     (a1, name1), _ = await _two_areas(session)

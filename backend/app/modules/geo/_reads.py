@@ -17,8 +17,10 @@ from app.modules.geo.schemas import (
     AreaCount,
     AreaFeature,
     AreaLayer,
+    CategoryCount,
     Scatter,
     ScatterPoint,
+    Stats,
 )
 
 ALL_TIME = "all"
@@ -133,4 +135,56 @@ async def points(
             )
             for p in raw
         ],
+    )
+
+
+async def stats(
+    session: AsyncSession,
+    config: GeoConfig,
+    *,
+    period: str,
+    now: datetime | None = None,
+    top_n: int = 5,
+) -> Stats:
+    """Aggregate statistics for the period (docs/M6D-DESIGN.md §5): total, active areas, the most
+    active areas, the category distribution, and the change vs. the previous equal-length period.
+    Counts over verified, publicly-listed deeds — anonymous."""
+    now = now or datetime.now(UTC)
+    since, until = window_for(period, now)
+    listed = await feed.listed_deed_ids(session)
+
+    area_rows = await deeds.area_aggregates(session, listed, since=since, until=until)
+    total = sum(r.deed_count for r in area_rows)
+    most_active = sorted(area_rows, key=lambda r: (-r.deed_count, r.area_name))[:top_n]
+
+    labels = await deeds.category_labels(session)
+    cat_rows = await deeds.category_counts(session, listed, since=since, until=until)
+    by_category = sorted(
+        (
+            CategoryCount(category=slug, category_label=labels.get(slug, slug), deed_count=count)
+            for slug, count in cat_rows
+        ),
+        key=lambda c: (-c.deed_count, c.category),
+    )
+
+    previous_total: int | None = None
+    change: int | None = None
+    if period != ALL_TIME:
+        prev_rows = await deeds.area_aggregates(
+            session, listed, since=since - (until - since), until=since
+        )
+        previous_total = sum(r.deed_count for r in prev_rows)
+        change = total - previous_total
+
+    return Stats(
+        period=period,
+        total=total,
+        active_areas=len(area_rows),
+        most_active=[
+            AreaCount(area_id=r.area_id, area_name=r.area_name, deed_count=r.deed_count)
+            for r in most_active
+        ],
+        by_category=by_category,
+        previous_total=previous_total,
+        change=change,
     )

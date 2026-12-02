@@ -19,7 +19,7 @@ from app.modules.deeds import service as deeds
 from app.modules.geo import _reads
 from app.modules.geo._limits import GeoConfig, load_geo
 from app.modules.geo._reads import ALL_TIME
-from app.modules.geo.schemas import Aggregates, AreaLayer, Scatter
+from app.modules.geo.schemas import Aggregates, AreaLayer, Scatter, Stats
 from app.modules.identity.service import CurrentUser
 
 router = APIRouter(tags=["geo"])
@@ -101,3 +101,19 @@ async def points(
     await _limit(limiter, request, user.id, config)
     await _check_filters(session, config, period, category)
     return await _reads.points(session, config, period=period, category=category)
+
+
+@router.get("/geo/stats", response_model=Stats)
+async def stats(
+    session: Session,
+    request: Request,
+    limiter: Limiter,
+    user: CurrentUser,
+    period: str = "30",
+) -> Stats:
+    """Aggregate statistics for the period: total, active areas, most-active areas, category
+    distribution and the change vs. the previous equal-length period. Anonymous — counts only."""
+    config = await _enabled_config(session)
+    await _limit(limiter, request, user.id, config)
+    await _check_filters(session, config, period, None)
+    return await _reads.stats(session, config, period=period)

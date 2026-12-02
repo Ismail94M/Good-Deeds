@@ -612,6 +612,31 @@ async def area_aggregates(
     ]
 
 
+async def category_counts(
+    session: AsyncSession,
+    deed_ids: Iterable[uuid.UUID],
+    *,
+    since: datetime,
+    until: datetime,
+) -> list[tuple[str, int]]:
+    """``(category, count)`` for the given deeds that are verified in ``[since, until)``, for the
+    map's category distribution. Counts only — no identities or coordinates."""
+    ids = set(deed_ids)
+    if not ids:
+        return []
+    rows = await session.execute(
+        select(Deed.category, func.count())
+        .where(
+            Deed.id.in_(ids),
+            Deed.status == DeedStatus.VERIFIED,
+            Deed.verified_at >= since,
+            Deed.verified_at < until,
+        )
+        .group_by(Deed.category)
+    )
+    return [(category, count) for category, count in rows]
+
+
 @dataclass(frozen=True)
 class AnonymizedPoint:
     """One anonymous scatter point: a verified deed placed at a privacy-displaced location, never

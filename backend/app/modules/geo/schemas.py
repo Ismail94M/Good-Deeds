@@ -64,3 +64,25 @@ class Scatter(BaseModel):
     period: str
     category: str | None
     points: list[ScatterPoint]
+
+
+class CategoryCount(BaseModel):
+    """Verified-deed count for one category (the map's category distribution)."""
+
+    category: str
+    category_label: str
+    deed_count: int
+
+
+class Stats(BaseModel):
+    """Aggregate statistics for the region/period (docs/M6D-DESIGN.md §5). Counts over verified,
+    publicly-listed deeds — no identities, no coordinates. ``change`` is the total minus the
+    previous equal-length period (null for all-time)."""
+
+    period: str
+    total: int
+    active_areas: int
+    most_active: list[AreaCount]
+    by_category: list[CategoryCount]
+    previous_total: int | None
+    change: int | None
