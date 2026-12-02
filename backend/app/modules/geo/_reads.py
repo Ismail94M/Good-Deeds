@@ -12,7 +12,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.modules.deeds import service as deeds
 from app.modules.feed import service as feed
 from app.modules.geo._limits import GeoConfig
-from app.modules.geo.schemas import Aggregates, AreaCount, AreaFeature, AreaLayer
+from app.modules.geo.schemas import (
+    Aggregates,
+    AreaCount,
+    AreaFeature,
+    AreaLayer,
+    Scatter,
+    ScatterPoint,
+)
 
 ALL_TIME = "all"
 # A floor well before any deed; used as the lower bound of the "all-time" window.
@@ -70,4 +77,60 @@ async def aggregates(
         category=category,
         total=sum(a.deed_count for a in areas),
         areas=areas,
+    )
+
+
+def _beneficiary_band(n: int | None) -> str | None:
+    """Coarse bucket for a self-reported beneficiary count (never the exact number)."""
+    if n is None:
+        return None
+    if n <= 2:
+        return "1-2"
+    if n <= 5:
+        return "3-5"
+    if n <= 10:
+        return "6-10"
+    return "10+"
+
+
+async def points(
+    session: AsyncSession,
+    config: GeoConfig,
+    *,
+    period: str,
+    category: str | None,
+    now: datetime | None = None,
+) -> Scatter:
+    """The anonymous scatter layer: verified, publicly-listed deeds placed with ward-bounded
+    displacement (docs/M6D-DESIGN.md §7). A dot is a deed, never a person — no deed id, no
+    identity, no true coordinate. Sensitive categories are excluded (aggregate-only, Q6)."""
+    now = now or datetime.now(UTC)
+    since, until = window_for(period, now)
+    listed = await feed.listed_deed_ids(session)
+    raw = await deeds.anonymized_points(
+        session,
+        listed,
+        since=since,
+        until=until,
+        category=category,
+        sensitive=config.sensitive_categories,
+        min_ward_points=config.min_ward_points,
+        per_doer_ward_cap=config.per_doer_ward_cap,
+        max_points=config.max_points,
+    )
+    labels = await deeds.category_labels(session)
+    return Scatter(
+        period=period,
+        category=category,
+        points=[
+            ScatterPoint(
+                point=[p.lng, p.lat],
+                category=p.category,
+                category_label=labels.get(p.category, p.category),
+                verified_on=p.verified_on.isoformat(),
+                area_name=p.area_name,
+                beneficiaries_band=_beneficiary_band(p.beneficiaries_count),
+            )
+            for p in raw
+        ],
     )

@@ -6,13 +6,14 @@ pending deed. Self-logs are not exposed: they are private and never read by othe
 """
 
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Literal
 
 from geoalchemy2 import Geometry
-from sqlalchemy import ColumnElement, Select, cast, func, select
+from sqlalchemy import ColumnElement, Select, String, Uuid, bindparam, cast, func, select, text
+from sqlalchemy.dialects.postgresql import ARRAY as PgArray
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.deeds._areas import DEFAULT_AREA_NAME
@@ -608,4 +609,130 @@ async def area_aggregates(
     return [
         AreaAggregate(area_id=area_id, area_name=name or DEFAULT_AREA_NAME, deed_count=count)
         for area_id, name, count in rows
+    ]
+
+
+@dataclass(frozen=True)
+class AnonymizedPoint:
+    """One anonymous scatter point: a verified deed placed at a privacy-displaced location, never
+    a person and never its true coordinate (docs/M6D-DESIGN.md §7, Revision 2026-12-02).
+
+    ``lng``/``lat`` is a deterministic pseudo-random point *inside the deed's ward*, derived from
+    the deed id alone (independent of the real location, so it can't be reconstructed). No deed id
+    and no identity is carried.
+    """
+
+    area_name: str
+    category: str
+    verified_on: date
+    beneficiaries_count: int | None
+    lng: float
+    lat: float
+
+
+# The display point is generated inside the deed's ward from a seed derived from the deed id only
+# (never the true coordinate): ST_GeneratePoints is deterministic for a given seed, so refetching
+# yields the same point and nothing can be averaged or inverted back to the real location.
+_ANON_POINTS_SQL = text(
+    """
+    WITH eligible AS (
+        SELECT d.id, d.doer_user_id, d.area_id, d.category, d.verified_at, d.beneficiaries_count
+        FROM deeds d
+        WHERE d.id = ANY(:ids)
+          AND d.status = 'verified'
+          AND d.area_id IS NOT NULL
+          AND d.verified_at >= :since AND d.verified_at < :until
+          AND (:category IS NULL OR d.category = :category)
+          AND d.category <> ALL(:sensitive)
+    ),
+    ward_counts AS (
+        SELECT area_id, count(*) AS n FROM eligible GROUP BY area_id
+    ),
+    kept AS (
+        SELECT e.*,
+            row_number() OVER (
+                PARTITION BY e.area_id, e.doer_user_id ORDER BY e.verified_at, e.id
+            ) AS rn
+        FROM eligible e
+        JOIN ward_counts w ON w.area_id = e.area_id AND w.n >= :min_ward_points
+    )
+    SELECT
+        a.name AS area_name,
+        k.category AS category,
+        (k.verified_at AT TIME ZONE 'Asia/Kolkata')::date AS verified_on,
+        k.beneficiaries_count AS beneficiaries_count,
+        ST_X(pt.geom) AS lng,
+        ST_Y(pt.geom) AS lat
+    FROM kept k
+    JOIN areas a ON a.id = k.area_id
+    CROSS JOIN LATERAL (
+        SELECT ST_GeometryN(
+            ST_GeneratePoints(
+                a.boundary::geometry, 1,
+                (('x' || substr(md5(k.id::text), 1, 7))::bit(28)::int) + 1
+            ), 1
+        ) AS geom
+    ) pt
+    WHERE k.rn <= :per_doer_ward_cap
+    ORDER BY k.verified_at DESC
+    LIMIT :max_points
+    """
+).bindparams(
+    bindparam("ids", type_=PgArray(Uuid)),
+    bindparam("sensitive", type_=PgArray(String)),
+    bindparam("category", type_=String),
+)
+
+
+async def anonymized_points(
+    session: AsyncSession,
+    deed_ids: Iterable[uuid.UUID],
+    *,
+    since: datetime,
+    until: datetime,
+    category: str | None = None,
+    sensitive: Sequence[str] = (),
+    min_ward_points: int,
+    per_doer_ward_cap: int,
+    max_points: int,
+) -> list[AnonymizedPoint]:
+    """Anonymous scatter points for the given (feed-listed) deeds that are verified in
+    ``[since, until)``, placed with ward-bounded displacement (docs/M6D-DESIGN.md §7).
+
+    Privacy controls, all applied in SQL so nothing finer leaves the module:
+    - deeds with no ward are skipped (can't be ward-placed);
+    - ``sensitive`` categories are excluded (shown only in aggregate, Q6);
+    - a ward contributes points only with >= ``min_ward_points`` eligible deeds;
+    - at most ``per_doer_ward_cap`` points per doer per ward (doer identity stays in SQL);
+    - at most ``max_points`` rows overall.
+
+    Returns displaced points + anonymous attributes only — no deed id, no identity, no true
+    coordinate.
+    """
+    ids = list(set(deed_ids))
+    if not ids:
+        return []
+    rows = await session.execute(
+        _ANON_POINTS_SQL,
+        {
+            "ids": ids,
+            "since": since,
+            "until": until,
+            "category": category,
+            "sensitive": list(sensitive),
+            "min_ward_points": min_ward_points,
+            "per_doer_ward_cap": per_doer_ward_cap,
+            "max_points": max_points,
+        },
+    )
+    return [
+        AnonymizedPoint(
+            area_name=area_name,
+            category=category_slug,
+            verified_on=verified_on,
+            beneficiaries_count=beneficiaries_count,
+            lng=lng,
+            lat=lat,
+        )
+        for area_name, category_slug, verified_on, beneficiaries_count, lng, lat in rows
     ]

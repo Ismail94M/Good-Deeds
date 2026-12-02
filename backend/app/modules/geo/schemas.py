@@ -40,3 +40,27 @@ class Aggregates(BaseModel):
     category: str | None
     total: int
     areas: list[AreaCount]
+
+
+class ScatterPoint(BaseModel):
+    """One anonymous scatter dot: a verified deed at a privacy-displaced location.
+
+    A dot is a deed, never a person (Revision 2026-12-02): there is no deed id, no contributor
+    identity and no link to any identity-bearing page. ``point`` is ``[lng, lat]``, displaced
+    inside the deed's ward and not reconstructable into the real location.
+    """
+
+    point: list[float] = Field(min_length=2, max_length=2)
+    category: str
+    category_label: str
+    verified_on: str
+    area_name: str
+    beneficiaries_band: str | None
+
+
+class Scatter(BaseModel):
+    """The anonymous scatter layer for the current filters."""
+
+    period: str
+    category: str | None
+    points: list[ScatterPoint]

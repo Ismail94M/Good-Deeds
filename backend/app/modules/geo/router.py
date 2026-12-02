@@ -19,7 +19,7 @@ from app.modules.deeds import service as deeds
 from app.modules.geo import _reads
 from app.modules.geo._limits import GeoConfig, load_geo
 from app.modules.geo._reads import ALL_TIME
-from app.modules.geo.schemas import Aggregates, AreaLayer
+from app.modules.geo.schemas import Aggregates, AreaLayer, Scatter
 from app.modules.identity.service import CurrentUser
 
 router = APIRouter(tags=["geo"])
@@ -36,6 +36,17 @@ async def _enabled_config(session: AsyncSession) -> GeoConfig:
 async def _limit(limiter: Limiter, request: Request, user_id: uuid.UUID, config: GeoConfig) -> None:
     await limiter.hit(f"geo:u:{user_id}", config.rate_read_user)
     await limiter.hit(f"geo:ip:{client_ip(request)}", config.rate_read_ip)
+
+
+async def _check_filters(
+    session: AsyncSession, config: GeoConfig, period: str, category: str | None
+) -> None:
+    """Validate the shared period/category query params (400 on a bad value)."""
+    allowed_periods = {str(days) for days in config.period_days} | {ALL_TIME}
+    if period not in allowed_periods:
+        raise AppError(f"period must be one of {sorted(allowed_periods)}", code="bad_period")
+    if category is not None and category not in await deeds.category_labels(session):
+        raise AppError("unknown category", code="bad_category")
 
 
 @router.get("/geo/areas", response_model=AreaLayer)
@@ -66,9 +77,27 @@ async def aggregates(
     """
     config = await _enabled_config(session)
     await _limit(limiter, request, user.id, config)
-    allowed_periods = {str(days) for days in config.period_days} | {ALL_TIME}
-    if period not in allowed_periods:
-        raise AppError(f"period must be one of {sorted(allowed_periods)}", code="bad_period")
-    if category is not None and category not in await deeds.category_labels(session):
-        raise AppError("unknown category", code="bad_category")
+    await _check_filters(session, config, period, category)
     return await _reads.aggregates(session, config, period=period, category=category)
+
+
+@router.get("/geo/points", response_model=Scatter)
+async def points(
+    session: Session,
+    request: Request,
+    limiter: Limiter,
+    user: CurrentUser,
+    period: str = "30",
+    category: str | None = None,
+) -> Scatter:
+    """The anonymous scatter layer: verified, publicly-listed deeds placed with ward-bounded
+    displacement.
+
+    A dot is a deed, never a person (Revision 2026-12-02): no deed id, no contributor identity,
+    no link to any identity-bearing page, and no true coordinate. Sensitive categories are shown
+    only in aggregate. ``period`` and ``category`` match the aggregates endpoint.
+    """
+    config = await _enabled_config(session)
+    await _limit(limiter, request, user.id, config)
+    await _check_filters(session, config, period, category)
+    return await _reads.points(session, config, period=period, category=category)
