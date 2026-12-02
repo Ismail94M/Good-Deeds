@@ -4,6 +4,8 @@
 
 > **Note on the brief's final line.** The brief says, emphatically and repeatedly (§9, §10), *"Do not start coding immediately,"* *"Wait for my approval before implementing,"* *"Do not implement before approval,"* and *"Do not modify main or merge anything,"* and then closes with *"create a new branch and start implementation."* Those instructions conflict. This plan honours the dominant, repeated gate: the branch is created and the audit/plan delivered; **implementation is held for PO approval.** If you want code to start before sign-off, say so and I'll switch.
 
+> **Revision — anonymity clarification (PO 2026-12-02).** The geographic layer visualises **anonymous good-deed activity only: a dot is a verified deed, never a user.** This applies to scatter, clusters, heatmaps, area rankings and *every* geo API. Specifically: no contributor id/name/handle/avatar/profile link ever appears in or is reachable from the geographic surface; clicking a dot shows only anonymous deed info (category, approximate location, verification date, impact, beneficiary info only when safe); original coordinates are never exposed and **display coordinates must not be reconstructable into the original**; no map interaction or API manipulation may retrieve a contributor's identity. **This supersedes the original brief's §2 "link to the corresponding public deed details"** — that page reveals the doer/reporter, so the deep-link is removed and anonymous detail is served inline. Sections 7, 8 and Q5 below are written to this rule.
+
 Audit method: five parallel read-only sweeps of the codebase at `ff88a5f` (geo/PostGIS, leaderboard/ranking, deed verification/visibility/scoring, cross-cutting API/auth/privacy/jobs, frontend + map libraries). Findings below are grounded in those, with file references.
 
 ---
@@ -12,7 +14,7 @@ Audit method: five parallel read-only sweeps of the codebase at `ff88a5f` (geo/P
 
 ### In scope (the brief)
 1. Interactive **map**: verified-deed geography, clustering, heatmap, cluster bubbles, zoom, dynamic cluster recalculation, area/city exploration.
-2. **Scatter / location-point** layer at privacy-safe precision; each point → category, verification date, impact, beneficiary count (where available), link to the public deed page.
+2. **Scatter / location-point** layer at privacy-safe precision; each point → category, verification date, impact, beneficiary count (where safe). **Anonymous: a dot is a deed, never a person; no contributor identity and no link to the identity-revealing public deed page** (see Revision 2026-12-02).
 3. **Geographic hierarchy**: Area → City → State → Country drill-down (reusing the existing `regions` hierarchy).
 4. **Filters**: 7/30/90/365-day, category, impact score, area, city — all driving map + clusters + heatmap + stats together.
 5. **Statistics**: totals, active areas, most-active areas, category distribution, change over time, highest-impact areas.
@@ -89,12 +91,14 @@ The module-boundary rule (enforced by `tests/test_architecture.py`) says a modul
 
 **Proposed:** a **new `geo` module** that owns the map/stats endpoints and composes `deeds.service` + `feed.service` (both allowed). Area rankings are added as **new reads inside `scoring`** (ledger-based, no feed). The privacy-preserving coordinate transform is added as a **new `deeds.service` read** (so coordinates still never leave `deeds`). New cross-module names get added to the `test_architecture.py` allow-lists. → **PO Decision Q3 (new `geo` module vs. extend `feed`)**.
 
+**Identity separation (2026-12-02):** the geo reads are deliberately **identity-free** — the `geo` module's point/aggregate/stats paths never select or join user-identity columns and never call an identity-bearing service, keeping contributor identity in a completely separate code path from the geographic surface. An architecture-level test will pin that the `geo` reads expose no user id/handle/avatar. Area rankings read only aggregate ledger sums per region (counts, not people).
+
 ### 4.2 New endpoints (all require a signed-in user, matching leaderboards; rate-limited per-user + per-IP with config-sourced specs)
 
 Map/stats (`geo` module, mounted under `/api`):
 - `GET /api/geo/areas` — ward GeoJSON (boundaries + centroids) for the current city, plus per-area aggregate counts for the active filter set. Geometry is public-granularity (ward) and safe.
 - `GET /api/geo/aggregates?level=&bbox=&zoom=&period=&category=&min_impact=&region=` — server-binned cells (ward-level, or grid cells at higher zoom) with `{cell_id, centroid, deed_count, doer_count, category_breakdown}`; cells below the minimum threshold are suppressed (§8). Drives clusters + heatmap.
-- `GET /api/geo/points?bbox=&period=&category=&region=` — privacy-displaced scatter points for **listed + verified** deeds only: `{deed_id, display_point (jittered-in-ward), category, verified_date, impact_band, beneficiaries_band?}`; `deed_id` links to the existing public page `/d/:id`. Returns nothing finer than the configured displacement; thresholded per ward.
+- `GET /api/geo/points?bbox=&period=&category=&region=` — **anonymous** scatter points for **listed + verified** deeds only. Each item carries the full anonymous card inline so no second call is ever needed: `{display_point, category, category_label, verified_date, impact_band, beneficiaries_band?, approx_area_name}`. **No `deed_id`, no contributor id/handle/name/avatar, and nothing that resolves to `/d/:id` or any identity-bearing endpoint** (so a client can never pivot a dot to a person). Returns nothing finer than the configured displacement; suppressed below the per-ward threshold.
 - `GET /api/geo/stats?period=&category=&region=` — totals, active-area count, most-active areas, category distribution, change-over-time, highest-impact areas.
 
 Area rankings (`scoring` module):
@@ -135,30 +139,34 @@ Goal: avoid needless migrations. Two tiers.
 
 ---
 
-## 7. Scatter-plot implementation (privacy-displaced points)
+## 7. Scatter-plot implementation (anonymous, privacy-displaced points)
 
-The brief wants individual points with category/date/impact/beneficiary/deed-link. To honour the existing posture (true coordinates never leave the DB), **a scatter point's coordinate is a privacy-displaced *display* point, never the real `deeds.location`:**
+**A dot is a verified deed, never a user** (Revision 2026-12-02). The scatter layer shows *where* anonymous good-deed activity happens, never *who* did it. Two rules make this structural:
+
+**(a) No identity is ever attached or reachable.** The points API returns no `deed_id`, no contributor id/handle/name/avatar, and nothing that resolves to the public deed page or any identity-bearing endpoint. The anonymous card is delivered inline with the dot, so clicking a dot needs no second request and there is no identifier to pivot on. Contributor identity is kept in a completely separate code path from the geographic surface (§4.1): the `geo` points read never selects or joins user identity columns.
+
+**(b) The true coordinate never egresses and cannot be reconstructed.** The real `deeds.location` stays inside the `deeds` module. The display point is computed there and is **independent of the true coordinate** (not `true + offset`, which would be invertible) — see Q5. The map therefore shows deeds at an approximate, unreconstructable location.
 
 - **Eligibility:** only **listed + verified** deeds (feed gate). Excludes pending/withdrawn/rejected/removed/held, self-logged, and party-hidden deeds automatically.
-- **Displacement** (computed inside `deeds`, so the real point never egresses) — PO chooses the method, **Q5**:
-  - (A, recommended) **snap to ward + deterministic in-ward jitter**: place the point at a deterministic pseudo-random offset *inside its own ward polygon* (seeded by `deed_id`, so it's stable across requests and can't be averaged away by refetching, and never reveals the true location);
-  - (B) **coarse grid snap** (~500 m `ST_SnapToGrid`);
-  - (C) **ward-centroid only** (all points in a ward stack at the centroid — effectively clustered, maximal privacy, least "scatter" feel).
-- **Threshold:** a ward renders individual scatter points only if it has ≥ `k` eligible deeds in the window (else it shows only the aggregate bubble), preventing single-deed identification.
-- **Per-doer cap:** at most *n* points per doer per ward per window, to blunt "pattern of life"/home inference from one person's repeated deeds (§8).
-- **Payload:** `deed_id` (→ `/d/:id`), `category`, `verified_date`, **impact band** (not the private point value — e.g. low/medium/high quantile, honouring D69), optional **beneficiary band** (coarse buckets; `beneficiaries_count` is self-reported and nullable), `display_point`. No doer identity on the point itself; the linked public page already governs what's shown about the doer.
-- **Sensitive categories** (e.g. `medical_help`) get coarser displacement or are shown only in aggregate — **Q6**.
+- **Display-coordinate method — Q5 (revised):**
+  - (A, **recommended**) **Ward-bounded anonymized placement:** the display point is a deterministic pseudo-random location *inside the deed's ward*, derived from `deed_id` **only** and **not from the true coordinate**. Stable across requests (can't be averaged away), unreconstructable by construction (the original is never an input), and needs no coordinate egress at all. Granularity = "somewhere in this ward."
+  - (B) **Coarse grid-snap of the true point** (≥ ~500 m `ST_SnapToGrid` + min-count per cell): keeps more real spatial truth but at reduced precision; within-cell position is discarded so the exact point can't be recovered. Weaker than A against a motivated attacker.
+  - (C) **Ward-centroid only:** all dots stack at the centroid; rely on count bubbles. Max privacy, least "scatter" feel.
+- **Per-ward threshold:** a ward shows individual dots only with ≥ `k` eligible deeds in the window; otherwise it collapses to the aggregate bubble (prevents single-deed identification).
+- **Per-doer cap (server-side only):** at most *n* dots per doer per ward per window — computed inside `deeds` using identity that never leaves the DB — to blunt pattern-of-life/home inference from one person's repeated deeds. The cap is an internal privacy control; the doer is never named in the output.
+- **Anonymous card (inline):** `category` + `category_label`, `approx_area_name` (ward name — already public granularity), `verified_date`, **impact band** (quantile band, never the private point value — D69), optional **beneficiary band** (coarse buckets, only when safe; `beneficiaries_count` is self-reported and nullable, so suppressed when thin). Nothing else.
+- **Sensitive categories** (e.g. `medical_help`): shown aggregate-only (no individual dots) or with coarser placement — **Q6**.
 
 ---
 
 ## 8. Privacy & security threat analysis
 
-Design invariant: **the API must never return, and must never let a client reconstruct, a deed's true location.** Threats and mitigations:
+Design invariants (both mandatory, per the 2026-12-02 clarification): **(i) the API must never return, and must never let a client reconstruct, a deed's true location; (ii) the geographic surface must never return or make reachable any contributor identity — a dot is a deed, never a person.** These apply uniformly to scatter, clusters, heatmaps, area rankings and all geo APIs. Threats and mitigations:
 
 | # | Threat | Mitigation |
 |---|---|---|
 | T1 | Re-identification from precise coordinates | True `deeds.location` never egresses; only aggregates or deterministically-displaced display points leave `deeds`. No `ST_AsGeoJSON` on raw points. |
-| T2 | Triangulation by manipulating `bbox`/`zoom` across requests | Displacement is **deterministic per `deed_id`** (stable, so refetching/averaging yields the same displaced point); `bbox` clamped to a min size and grid-snapped; aggregates returned per fixed cell, not per query window. |
+| T2 | Triangulation by manipulating `bbox`/`zoom` across requests | Display point is **stable per deed** (refetching/averaging yields the same point) and, under Q5-A, **independent of the true coordinate** so there is nothing to triangulate; `bbox` clamped to a min size and grid-snapped; aggregates returned per fixed cell, not per query window. |
 | T3 | Home-address / pattern-of-life inference from one doer's repeated points | Per-doer per-ward point cap; no doer identity on map points; optional exclude-own-home-ward heuristics. → Q6 covers sensitive handling. |
 | T4 | Sensitive-location inference (medical, etc.) | Sensitive categories: coarser displacement or aggregate-only (Q6). |
 | T5 | Disclosure via small aggregates (a cell/ward with 1 deed) | Minimum-count threshold per cell/ward (reusing the existing `min_distinct_*` precedent); sub-threshold cells suppressed or merged upward. |
@@ -167,6 +175,9 @@ Design invariant: **the API must never return, and must never let a client recon
 | T8 | Personal points exposure via rankings/stats | Only aggregate area scores + bands exposed; individual points stay private (D69); "impact" shown as bands/area-sums, never a person's point total. |
 | T9 | Unauthorised / abusive access | All geo endpoints require `CurrentUser` (match leaderboards); per-user + per-IP rate limits with config specs; `bbox`/zoom validated and clamped; filters are enum/range-validated server-side (no raw SQL from params). |
 | T10 | Device/IP hash or phone leakage | Not touched — M6d reads none of them; D95/D106 unchanged. |
+| T11 | **Contributor identity via a dot** — reading a name/handle/avatar off a point, or pivoting a returned `deed_id` to `/d/:id` or a profile to learn who did a deed | Geo points/aggregates carry **no identity and no `deed_id`/link**; the anonymous card is inline (§7a); the `geo` identity-free read never joins user columns; no geo response resolves to an identity-bearing endpoint. |
+| T12 | **Reconstructing the original coordinate** from a display point (e.g. inverting a `true+offset` scheme) | Q5-A display point is a pseudo-random in-ward location **derived from `deed_id` only, with the true coordinate never an input** — nothing to invert. (Q5-B relies instead on coarse grid-snap + min-count, which discards within-cell position.) |
+| T13 | Identity inference from a 1-deed ward or a one-contributor cell/area | Per-ward dot threshold + per-cell min-count + minimum-contributor threshold on rankings; sub-threshold geography collapses to a coarser aggregate. |
 
 A separate **`docs/M6D-SEC.md`** security review (matching the M5/M6B/M6C convention: high/medium/low findings) is part of the implementation, written against the built code before merge.
 
@@ -201,7 +212,7 @@ A separate **`docs/M6D-SEC.md`** security review (matching the M5/M6B/M6C conven
 - **Minimum sample threshold:** a region is ranked only with ≥ `min_deeds` and ≥ `min_contributors` in the window (reusing the `min_distinct_*` precedent); otherwise shown as "building momentum," not ranked. This also prevents tiny-sample flukes.
 - **Population normalization:** the brief asks for it "where reliable population data exists." **There is no population data in the system today.** Options — **Q4/Q9**: (a) ship **without** population normalization (the log-scaling + contributor/consistency emphasis already curbs big-area dominance), or (b) add a ward/city population reference dataset (reliability + sourcing caveats) and divide volume terms by population. Recommendation: **(a) for v1**, revisit with real population data later.
 
-**Fairness/integrity (all reused):** `counts_for_prize_rank` already dedupes same-act inflation, excludes reporter rows, and drops held/rejected deeds; withdrawals/reversals flow through ledger reconciliation; IST periods; personal points never exposed (only aggregate area score + bands). **Rank-change** = compare each region's rank to the previous equal-length window (net-new, straightforward once snapshots exist).
+**Fairness/integrity (all reused):** `counts_for_prize_rank` already dedupes same-act inflation, excludes reporter rows, and drops held/rejected deeds; withdrawals/reversals flow through ledger reconciliation; IST periods; personal points never exposed (only aggregate area score + bands). **Anonymity (2026-12-02):** the geographic rankings expose only aggregate counts/score/bands per *area* — **no contributor identities, names, handles, avatars or profile links**, and "unique contributors" is a count only. This is a separate surface from the existing *member* leaderboards (which name people); the two never cross here. **Rank-change** = compare each region's rank to the previous equal-length window (net-new, straightforward once snapshots exist).
 
 **Recognition, not competition (brief principle):** surface "leading," "most-improved" (biggest positive rank-change), and "consistent contributor" (high S over multiple periods) framings. **No points, prizes, or incentives tied to area rank** — purely recognitional.
 
@@ -212,7 +223,8 @@ A separate **`docs/M6D-SEC.md`** security review (matching the M5/M6B/M6C conven
 ## 11. Testing strategy
 
 - **Backend unit:** aggregation SQL correctness; privacy transform **determinism** (same `deed_id` → same displaced point) and **in-ward containment**; threshold suppression; IST period boundaries; fair-score formula; rank-change.
-- **Property/invariant tests:** no endpoint ever returns a coordinate matching `deeds.location`; every returned point lies within its ward and differs from the true point; sub-threshold cells never appear; withdrawn/held/rejected/self-logged never appear; narrowing `bbox` never yields a finer point.
+- **Property/invariant tests:** no endpoint ever returns a coordinate matching `deeds.location`; every returned point lies within its ward; under Q5-A the display point is a pure function of `deed_id` (independent of the true coordinate); sub-threshold cells never appear; withdrawn/held/rejected/self-logged never appear; narrowing `bbox` never yields a finer point.
+- **Anonymity invariants (executable):** no geo response (points, aggregates, heatmap cells, stats, area rankings) contains any user id/handle/display-name/avatar, nor a `deed_id` or URL that resolves to `/d/:id` or any identity-bearing endpoint; the `geo` identity-free read joins no user table; fuzzing filters/bbox/zoom never surfaces an identifier.
 - **API tests:** auth required; rate limits bite; `bbox`/zoom/filter validation + clamping; filter-injection safety; shapes carry no points/ranks beyond bands.
 - **Architecture tests:** update `test_architecture.py` allow-lists for the new `geo` module and the new `deeds.service`/`scoring` reads; prove `scoring` still can't import `feed`.
 - **Frontend:** map component mounts and renders layers; filter changes refetch and update map+clusters+heatmap+stats together; clicking a point routes to `/d/:id`; map↔leaderboard selection sync; tests via the existing `fetch`-spy `mockApi` pattern (no MSW).
@@ -254,7 +266,7 @@ House format: pick A–D (pros/cons noted); **bold = architect's recommendation*
 - **Q2 — Tile source.** (A, **rec.**) OpenFreeMap public vector tiles, with (B) self-hosted Protomaps PMTiles as the zero-egress fallback. (C) OSM raster (Leaflet path). (D) No basemap (d3 choropleth).
 - **Q3 — Module placement.** (A, **rec.**) New `geo` module composing `deeds`+`feed`; rankings in `scoring`. (B) Extend `feed` with the map; rankings in `scoring`. (C) Single new module doing both (would need careful boundary handling).
 - **Q4 — Geographic levels for v1.** (A, **rec.**) Area + City fully (map + rankings); State/Country rankings roll up by name only, no map polygons. (B) Area only for v1. (C) Add a State/Country boundary dataset now (more scope).
-- **Q5 — Scatter displacement method.** (A, **rec.**) Deterministic in-ward jitter. (B) Coarse grid snap (~500 m). (C) Ward-centroid only (max privacy, least "scatter").
+- **Q5 — Display-coordinate method** (full anonymity is now a *fixed* requirement, not a question — see Revision 2026-12-02; this only picks how the approximate location is produced). (A, **rec.**) Ward-bounded anonymized placement — pseudo-random in-ward point derived from `deed_id` only, independent of the true coordinate (unreconstructable by construction). (B) Coarse grid-snap of the true point (≥ ~500 m) + min-count — keeps more spatial truth, weaker. (C) Ward-centroid only — max privacy, least "scatter" feel.
 - **Q6 — Sensitive categories.** (A, **rec.**) Configurable sensitive-category list rendered aggregate-only (no individual points); others get in-ward jitter. (B) Coarser jitter for sensitive categories but still plotted. (C) Treat all categories the same.
 - **Q7 — Rankings/aggregates: live vs. precompute.** (A, **rec.**) Precompute default views + rankings via a periodic snapshot job (proven leaderboard pattern); filtered views live under limits. (B) Fully live (simpler, heavier at read). 
 - **Q8 — Fair-score weights.** Confirm the composite inputs (volume, impact, contributors, beneficiaries, consistency) and that weights live in versioned config (PO-tunable without a deploy). Any input to drop/add?
