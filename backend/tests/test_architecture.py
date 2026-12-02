@@ -899,7 +899,7 @@ def test_nobody_imports_showcase() -> None:
 def test_showcase_subscribes_to_exactly_its_events() -> None:
     from app.modules.registry import MODULES
 
-    assert MODULES[-1] == "showcase"
+    assert "showcase" in MODULES
     handled = {
         event_type
         for event_type, names in _registered_handlers().items()

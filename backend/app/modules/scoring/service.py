@@ -66,6 +66,7 @@ __all__ = [
     "TitleView",
     "active_entries",
     "badges_for",
+    "deed_impacts",
     "doer_points",
     "final_snapshot",
     "shareable_awards",
@@ -83,6 +84,24 @@ async def doer_points(session: AsyncSession, user_id: uuid.UUID, period: date | 
     if period is not None:
         stmt = stmt.where(PointsLedger.period_month == period.replace(day=1))
     return int(await session.scalar(stmt) or 0)
+
+
+async def deed_impacts(
+    session: AsyncSession, deed_ids: Iterable[uuid.UUID]
+) -> dict[uuid.UUID, int]:
+    """Net doer points (impact) per deed, for the given deeds. The anonymous map bands its scatter
+    by this (M6d §7) without ever exposing a personal point total: the caller turns the numbers
+    into coarse quantile bands and drops the deed ids. Deeds with no doer award are absent
+    (treat as zero)."""
+    ids = set(deed_ids)
+    if not ids:
+        return {}
+    rows = await session.execute(
+        select(PointsLedger.deed_id, func.sum(PointsLedger.points))
+        .where(PointsLedger.role == LedgerRole.DOER, PointsLedger.deed_id.in_(ids))
+        .group_by(PointsLedger.deed_id)
+    )
+    return {deed_id: int(total) for deed_id, total in rows}
 
 
 @dataclass(frozen=True)

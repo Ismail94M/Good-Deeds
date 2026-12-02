@@ -27,8 +27,14 @@ from app.core.runtime_config import load_version
 from app.modules.deeds import service as deeds
 from app.modules.fraud.service import is_held, override_rules
 from app.modules.identity import service as identity
-from app.modules.scoring import _badges, _coi, _cursor, _finalize, _labels, _leaderboard
-from app.modules.scoring._limits import LeaderboardConfig, Tier, load_leaderboard, load_scoring
+from app.modules.scoring import _area_rank, _badges, _coi, _cursor, _finalize, _labels, _leaderboard
+from app.modules.scoring._limits import (
+    LeaderboardConfig,
+    Tier,
+    load_area_ranking,
+    load_leaderboard,
+    load_scoring,
+)
 from app.modules.scoring.models import (
     HeroTitle,
     ImpactEvaluation,
@@ -47,6 +53,8 @@ from app.modules.scoring.schemas import (
     AdminEvaluation,
     AdminLedgerEntry,
     AdminMonth,
+    AreaRankingBoard,
+    AreaRankingRow,
     BadgeOption,
     BadgeOut,
     BoardRegion,
@@ -952,4 +960,70 @@ async def admin_month(session: AsyncSession, month: str) -> AdminMonth:
         pending_hold_events=waiting.holds,
         finalized_at=None if done is None else done.finalized_at,
         final_snapshots=int(finals or 0),
+    )
+
+
+# --------------------------------------------------- area rankings (M6d, docs/M6D-DESIGN.md §10)
+
+_RANK_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+_RANK_LEVELS = frozenset(k.value for k in deeds.RegionKind)
+
+
+async def area_rankings(
+    session: AsyncSession, *, parent_code: str | None, level: str, period: str
+) -> AreaRankingBoard:
+    """Areas of ``level`` ranked within ``parent`` for the period (M6d §10). Aggregate only, no
+    contributor identities. ``parent`` defaults to the city; ``period`` is a day count or ``all``.
+    """
+    _, config = await load_area_ranking(session)
+    if not config.enabled:
+        raise NotFound("area rankings are not available", code="area_rankings_disabled")
+    if level not in _RANK_LEVELS:
+        raise AppError(f"level must be one of {sorted(_RANK_LEVELS)}", code="bad_level")
+    allowed_periods = {str(days) for days in config.period_days} | {"all"}
+    if period not in allowed_periods:
+        raise AppError(f"period must be one of {sorted(allowed_periods)}", code="bad_period")
+
+    parent = (
+        await deeds.region_by_code(session, parent_code)
+        if parent_code
+        else await deeds.default_region(session)
+    )
+    if parent is None:
+        raise NotFound("region not found", code="region_not_found")
+
+    now = datetime.now(UTC)
+    all_time = period == "all"
+    since = _RANK_EPOCH if all_time else now - timedelta(days=int(period))
+    window_days = max((now - since).days, 1)
+    rows = await _area_rank.rank_areas(
+        session,
+        parent_id=parent.id,
+        level=deeds.RegionKind(level),
+        since=since,
+        until=now,
+        period_days=window_days,
+        all_time=all_time,
+        config=config,
+    )
+    return AreaRankingBoard(
+        parent_code=parent.code,
+        parent_name=parent.name,
+        level=level,
+        period=period,
+        items=[
+            AreaRankingRow(
+                rank=r.rank,
+                shared=r.shared,
+                area_name=r.name,
+                area_code=r.code,
+                score=r.score,
+                deeds=r.deeds,
+                contributors=r.contributors,
+                impact=r.impact,
+                active_days=r.active_days,
+                change=r.change,
+            )
+            for r in rows
+        ],
     )

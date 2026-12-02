@@ -10,7 +10,7 @@ const focusRing =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700'
 
 function navClass({ isActive }: { isActive: boolean }) {
-  return `flex min-h-11 items-center justify-center rounded-lg px-2 text-sm font-medium sm:px-3 ${focusRing} ${
+  return `flex min-h-11 items-center justify-center whitespace-nowrap rounded-lg px-1.5 text-sm font-medium sm:px-3 ${focusRing} ${
     isActive ? 'bg-brand-50 text-brand-700' : 'text-slate-600 hover:bg-slate-100'
   }`
 }
@@ -36,6 +36,27 @@ function PlusIcon() {
       strokeLinecap="round"
     >
       <path d="M12 5v14M5 12h14" />
+    </svg>
+  )
+}
+
+/** The Home tab's icon on mobile (desktop keeps the "Home" text label). Matches the line-icon
+ * language of PlusIcon so the nav reads as one set. */
+function HomeIcon() {
+  return (
+    <svg
+      aria-hidden
+      viewBox="0 0 24 24"
+      className="size-6 sm:hidden"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="m3 10.5 9-7.5 9 7.5" />
+      <path d="M5 9.8V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.8" />
+      <path d="M9.5 21v-6.5h5V21" />
     </svg>
   )
 }
@@ -90,10 +111,15 @@ export function Layout() {
             className={user ? 'order-3 w-full sm:order-2 sm:ml-auto sm:w-auto' : 'order-2'}
           >
             {user ? (
-              <ul className="grid grid-cols-4 gap-1 sm:flex">
+              // Mobile: a content-sized row spread edge to edge, so the longest label
+              // ("Leaderboard") never clips; desktop packs the items normally.
+              <ul className="flex items-center justify-between gap-1 sm:justify-normal">
                 <li>
+                  {/* Mobile: a house icon only (Instagram/Facebook pattern). Desktop keeps the
+                      "Home" text label. The label stays available to screen readers on mobile. */}
                   <NavLink to="/" end className={navClass}>
-                    Home
+                    <HomeIcon />
+                    <span className="sr-only sm:not-sr-only">Home</span>
                   </NavLink>
                 </li>
                 <li>
@@ -103,15 +129,23 @@ export function Layout() {
                   </NavLink>
                 </li>
                 <li>
+                  {/* M6d: the anonymous good-deeds map + area-vs-area rankings. */}
+                  <NavLink to="/map" className={navClass}>
+                    Map
+                  </NavLink>
+                </li>
+                <li>
                   <NavLink to="/me/qr" className={navClass}>
                     My QR
                   </NavLink>
                 </li>
                 <li>
+                  {/* M6 §6.2: my small avatar. On mobile it is the Profile tab's icon on its own
+                      (Instagram/Facebook pattern); desktop keeps the "Profile" text beside it. The
+                      label stays available to screen readers on mobile. */}
                   <NavLink to="/profile" className={navClass}>
-                    {/* M6 §6.2: my small avatar before "Profile". */}
-                    <Avatar user={user} size="nav" className="mr-1 sm:mr-1.5" />
-                    Profile
+                    <Avatar user={user} size="nav" className="sm:mr-1.5" />
+                    <span className="sr-only sm:not-sr-only">Profile</span>
                     <ReviewsDot />
                   </NavLink>
                 </li>

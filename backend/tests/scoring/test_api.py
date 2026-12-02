@@ -189,11 +189,14 @@ async def test_leaderboard_errors(client: AsyncClient, session: AsyncSession) ->
     assert (bad.status_code, bad.json()["code"]) == (400, "invalid_month")
     empty = await client.get("/api/leaderboards?month=2020-01", headers=h)
     assert empty.status_code == 200 and empty.json()["items"] == []
-    # Not final yet: the earliest finalization time, from the same cutoff as finalize_month.
-    nov = (await client.get("/api/leaderboards?month=2026-11", headers=h)).json()
-    assert nov["final"] is False
-    assert datetime.fromisoformat(nov["finalizes_at"]) == await cutoff_for(session, month(2026, 11))
-    assert datetime.fromisoformat(nov["finalizes_at"]) == ist(2026, 12, 2, 1, 0)
+    # A month whose finalization is still ahead shows not-final, with finalizes_at = its cutoff
+    # (the same cutoff as finalize_month). Date-robust: a fixed future month, so the result does
+    # not depend on the current date (a real clock past a recent month's cutoff once broke this).
+    future = month(2099, 1)
+    ahead = (await client.get("/api/leaderboards?month=2099-01", headers=h)).json()
+    assert ahead["final"] is False
+    assert datetime.fromisoformat(ahead["finalizes_at"]) == await cutoff_for(session, future)
+    assert datetime.fromisoformat(ahead["finalizes_at"]) == ist(2099, 2, 2, 1, 0)
     cursor = await client.get("/api/leaderboards?cursor=junk", headers=h)
     assert cursor.json()["code"] == "invalid_cursor"
     assert (await client.get("/api/leaderboards")).status_code == 401

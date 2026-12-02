@@ -27,3 +27,6 @@ Thumbs.db
 # Claude Code local state
 .claude/state/
 .claude/settings.local.json
+
+# Local Docker Compose overrides (e.g. phone-testing storage tunnel) — never commit
+docker-compose.override.yml

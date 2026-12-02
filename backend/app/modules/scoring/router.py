@@ -31,6 +31,7 @@ from app.modules.scoring.schemas import (
     AdminDeedScoring,
     AdminMonth,
     AdminUserScoring,
+    AreaRankingBoard,
     DeedPoints,
     FeaturedCityBoard,
     Heroes,
@@ -166,6 +167,25 @@ async def leaderboard_regions(
 ) -> list[RegionOption]:
     await _limit(session, limiter, request, user.id)
     return await _reads.region_options(session, kind, q)
+
+
+@router.get("/leaderboards/areas", response_model=AreaRankingBoard, tags=["leaderboards"])
+async def leaderboard_areas(
+    request: Request,
+    user: CurrentUser,
+    session: Session,
+    limiter: Limiter,
+    parent: Annotated[str | None, Query(max_length=40)] = None,
+    level: str = "ward",
+    period: str = "30",
+) -> AreaRankingBoard:
+    """M6d §10: rank the areas of ``level`` within ``parent`` (default city) for the period.
+
+    Aggregate only — area names, counts, a fair composite score and rank-change; never contributor
+    identities or personal points. ``period`` is a configured day count or ``all``.
+    """
+    await _limit(session, limiter, request, user.id)
+    return await _reads.area_rankings(session, parent_code=parent, level=level, period=period)
 
 
 @router.get("/leaderboards/featured", response_model=FeaturedCityBoard, tags=["leaderboards"])

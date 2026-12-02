@@ -418,3 +418,31 @@ class RevokeIn(BaseModel):
 
     case_id: uuid.UUID
     note: str = Field(max_length=10_000)
+
+
+class AreaRankingRow(BaseModel):
+    """One ranked area (M6d §10). Aggregate only — never contributor identities. ``score`` is the
+    fair composite; ``impact`` is the area's total doer points (shown only above the minimum-
+    contributors threshold, so it can't reveal one person's points). ``change`` is the previous-
+    period rank minus this one (positive = moved up; null if unranked before or all-time)."""
+
+    rank: int
+    shared: bool
+    area_name: str
+    area_code: str
+    score: float
+    deeds: int
+    contributors: int
+    impact: int
+    active_days: int
+    change: int | None
+
+
+class AreaRankingBoard(BaseModel):
+    """Areas of ``level`` ranked within ``parent`` for the period (M6d §10)."""
+
+    parent_code: str
+    parent_name: str
+    level: RegionKindName
+    period: str
+    items: list[AreaRankingRow]
