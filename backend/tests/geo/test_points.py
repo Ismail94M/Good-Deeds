@@ -54,6 +54,7 @@ async def test_point_is_inside_ward_and_not_the_true_location(
 
     pts = _for_area(await _points(client, doer), name1)
     assert len(pts) == 1
+    assert pts[0]["impact_band"] in {"low", "medium", "high"}  # anonymous quantile band
     lng, lat = pts[0]["point"]
     # Not the true location (CENTRE is where the helper puts the deed).
     assert (round(lat, 6), round(lng, 6)) != (round(CENTRE[0], 6), round(CENTRE[1], 6))

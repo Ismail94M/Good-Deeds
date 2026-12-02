@@ -38,6 +38,7 @@ export type ScatterPoint = {
   category_label: string
   verified_on: string
   area_name: string
+  impact_band: string | null
   beneficiaries_band: string | null
 }
 export type Scatter = { period: string; category: string | null; points: ScatterPoint[] }

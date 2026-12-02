@@ -51,6 +51,7 @@ type PopupInfo = {
   category_label: string
   area_name: string
   verified_on: string
+  impact_band: string | null
   beneficiaries_band: string | null
 }
 
@@ -109,6 +110,7 @@ export function GeoMap({
           category_label: p.category_label,
           area_name: p.area_name,
           verified_on: p.verified_on,
+          impact_band: p.impact_band,
           beneficiaries_band: p.beneficiaries_band,
         },
       })),
@@ -140,6 +142,7 @@ export function GeoMap({
         category_label: String(p.category_label ?? ''),
         area_name: String(p.area_name ?? ''),
         verified_on: String(p.verified_on ?? ''),
+        impact_band: (p.impact_band as string | null) ?? null,
         beneficiaries_band: (p.beneficiaries_band as string | null) ?? null,
       })
     }
@@ -246,6 +249,7 @@ export function GeoMap({
             <div className="font-semibold">{popup.category_label}</div>
             <div className="text-gray-600">{popup.area_name}</div>
             <div className="text-gray-600">Verified {popup.verified_on}</div>
+            {popup.impact_band && <div className="text-gray-600">Impact: {popup.impact_band}</div>}
             {popup.beneficiaries_band && (
               <div className="text-gray-600">Beneficiaries: {popup.beneficiaries_band}</div>
             )}

@@ -5,6 +5,7 @@ join user-identity columns and never expose a deed's true coordinate.
 """
 
 import json
+import uuid
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,6 +23,7 @@ from app.modules.geo.schemas import (
     ScatterPoint,
     Stats,
 )
+from app.modules.scoring import service as scoring
 
 ALL_TIME = "all"
 # A floor well before any deed; used as the lower bound of the "all-time" window.
@@ -82,6 +84,28 @@ async def aggregates(
     )
 
 
+def _impact_bands(impacts: dict[uuid.UUID, int]) -> dict[uuid.UUID, str]:
+    """Coarse low/medium/high bands from the impact values of this result — relative quantiles,
+    never the personal point totals (D69). Uniform or tiny sets fall back to ``medium``."""
+    if not impacts:
+        return {}
+    values = sorted(impacts.values())
+    n = len(values)
+    low_cut = values[n // 3]
+    high_cut = values[(2 * n) // 3]
+    if low_cut == high_cut:
+        return {deed_id: "medium" for deed_id in impacts}
+
+    def band(value: int) -> str:
+        if value < low_cut:
+            return "low"
+        if value >= high_cut:
+            return "high"
+        return "medium"
+
+    return {deed_id: band(value) for deed_id, value in impacts.items()}
+
+
 def _beneficiary_band(n: int | None) -> str | None:
     """Coarse bucket for a self-reported beneficiary count (never the exact number)."""
     if n is None:
@@ -105,7 +129,11 @@ async def points(
 ) -> Scatter:
     """The anonymous scatter layer: verified, publicly-listed deeds placed with ward-bounded
     displacement (docs/M6D-DESIGN.md §7). A dot is a deed, never a person — no deed id, no
-    identity, no true coordinate. Sensitive categories are excluded (aggregate-only, Q6)."""
+    identity, no true coordinate. Sensitive categories are excluded (aggregate-only, Q6).
+
+    Each dot gets a coarse impact band (low/medium/high quantile of this result's impact, never a
+    personal point total — D69): the deed id is looked up against scoring here and then dropped,
+    so it never reaches the client."""
     now = now or datetime.now(UTC)
     since, until = window_for(period, now)
     listed = await feed.listed_deed_ids(session)
@@ -121,6 +149,8 @@ async def points(
         max_points=config.max_points,
     )
     labels = await deeds.category_labels(session)
+    impacts = await scoring.deed_impacts(session, [p.deed_id for p in raw])
+    bands = _impact_bands({p.deed_id: impacts.get(p.deed_id, 0) for p in raw})
     return Scatter(
         period=period,
         category=category,
@@ -131,6 +161,7 @@ async def points(
                 category_label=labels.get(p.category, p.category),
                 verified_on=p.verified_on.isoformat(),
                 area_name=p.area_name,
+                impact_band=bands.get(p.deed_id),
                 beneficiaries_band=_beneficiary_band(p.beneficiaries_count),
             )
             for p in raw

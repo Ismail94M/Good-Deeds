@@ -656,10 +656,12 @@ class AnonymizedPoint:
     a person and never its true coordinate (docs/M6D-DESIGN.md §7, Revision 2026-12-02).
 
     ``lng``/``lat`` is a deterministic pseudo-random point *inside the deed's ward*, derived from
-    the deed id alone (independent of the real location, so it can't be reconstructed). No deed id
-    and no identity is carried.
+    the deed id alone (independent of the real location, so it can't be reconstructed). ``deed_id``
+    is carried only so the geo module can look up the deed's impact and turn it into a coarse band;
+    the geo response drops it, so no deed id or identity ever reaches a client.
     """
 
+    deed_id: uuid.UUID
     area_name: str
     category: str
     verified_on: date
@@ -695,6 +697,7 @@ _ANON_POINTS_SQL = text(
         JOIN ward_counts w ON w.area_id = e.area_id AND w.n >= :min_ward_points
     )
     SELECT
+        k.id AS deed_id,
         a.name AS area_name,
         k.category AS category,
         (k.verified_at AT TIME ZONE 'Asia/Kolkata')::date AS verified_on,
@@ -765,6 +768,7 @@ async def anonymized_points(
     )
     return [
         AnonymizedPoint(
+            deed_id=deed_id,
             area_name=area_name,
             category=category_slug,
             verified_on=verified_on,
@@ -772,5 +776,5 @@ async def anonymized_points(
             lng=lng,
             lat=lat,
         )
-        for area_name, category_slug, verified_on, beneficiaries_count, lng, lat in rows
+        for deed_id, area_name, category_slug, verified_on, beneficiaries_count, lng, lat in rows
     ]

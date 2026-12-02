@@ -55,6 +55,7 @@ class ScatterPoint(BaseModel):
     category_label: str
     verified_on: str
     area_name: str
+    impact_band: str | None
     beneficiaries_band: str | None
 
 
