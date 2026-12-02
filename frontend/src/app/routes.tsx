@@ -46,6 +46,7 @@ import { SelfLogFormPage } from '../features/selflog/SelfLogFormPage'
 import { SelfLogsPage } from '../features/selflog/SelfLogsPage'
 import { LeaderboardPage } from '../features/scoring/LeaderboardPage'
 import { MyPointsPage } from '../features/scoring/MyPointsPage'
+import { GeoMapPage } from '../features/geo/GeoMapPage'
 import { NotFoundPage } from './NotFoundPage'
 import { RedirectIfAuthed, RequireAuth, RequireOnboarded, RequireRole } from './guards'
 import { Layout } from './Layout'
@@ -84,6 +85,8 @@ export const routes: RouteObject[] = [
           { path: '/me/points', element: <MyPointsPage /> },
           { path: '/leaderboard', element: <LeaderboardPage /> },
           { path: '/leaderboard/:regionCode', element: <LeaderboardPage /> },
+          // M6d geographic map: anonymous deed activity + fair area-vs-area rankings.
+          { path: '/map', element: <GeoMapPage /> },
           // M5 member reviews (M5-DESIGN §6.2): explanation requests and decision notices.
           { path: '/me/reviews', element: <ReviewsPage /> },
           // M6 in-app notifications (M6-DESIGN §6.1, D113–D114).
