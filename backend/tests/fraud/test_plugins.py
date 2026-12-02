@@ -251,12 +251,14 @@ def test_month_review_deadline_is_ist_month_end_plus_a_day() -> None:
 
 async def test_review_by_is_the_earliest_deadline_still_ahead(session: AsyncSession) -> None:
     a, b = await members(session, 2)
-    made = [await deed(session, a, b, days_ago(3)), await deed(session, b, a, days_ago(2))]
+    # A fixed mid-month instant so the month-review deadlines are deterministically still ahead,
+    # independent of when the test runs (the real clock crossing a month boundary once broke this).
+    now = datetime(2026, 11, 15, 12, 0, tzinfo=UTC)
+    made = [await deed(session, a, b, now - 3 * DAY), await deed(session, b, a, now - 2 * DAY)]
     version, config = await load_fraud(session)
     finding = Finding(
         FlagCaseType.RECIPROCAL, frozenset({a.user_id, b.user_id}), frozenset(made), {"n": 1}
     )
-    now = datetime.now(UTC)
     raised = await raise_flag(session, finding, config, config_version=version, now=now)
     assert raised is not None and raised.created
     case = await session.scalar(
@@ -271,7 +273,7 @@ async def test_review_by_is_the_earliest_deadline_still_ahead(session: AsyncSess
     assert case.review_by == expected
 
     # Long after every month's deadline, a join leaves review_by null.
-    later = await deed(session, a, b, days_ago(1))
+    later = await deed(session, a, b, now - 1 * DAY)
     joined = await raise_flag(
         session,
         Finding(finding.case_type, finding.subject_ids, frozenset({later}), {"n": 2}),
