@@ -258,9 +258,11 @@ Critical path: M6d-1 → 2 → 3/4 (map) and M6d-5 → 6 (rankings) can run part
 
 ---
 
-## 14. Decision log — questions for the PO (answer to proceed)
+## 14. Decision log — questions for the PO
 
-House format: pick A–D (pros/cons noted); **bold = architect's recommendation**. Nothing is built until these are settled and you approve.
+**APPROVED 2026-12-02: PO accepted all recommended options (Q1=A MapLibre GL, Q2=A OpenFreeMap + Protomaps fallback, Q3=A new `geo` module, Q4=A Area+City + name-only state/country, Q5=A ward-bounded anonymized placement, Q6=A sensitive categories aggregate-only, Q7=A precompute + live filtered, Q8 composite inputs with config weights, Q9=A no population adjustment in v1, Q10=A signed-in only) and directed that the full anonymity requirements (Revision 2026-12-02) be preserved. Implementation proceeding on branch `m6d-geo-design`.**
+
+House format: pick A–D (pros/cons noted); **bold = architect's recommendation**.
 
 - **Q1 — Map library.** (A, **rec.**) MapLibre GL via `react-map-gl` — all layers native, free tiles, GPU. (B) Leaflet + plugins — simplest, raster, plugin-based. (C) d3-geo SVG ward choropleth — no tiles/dependency, most privacy-conservative, but no basemap pan/zoom. (D) deck.gl over MapLibre — overkill now.
 - **Q2 — Tile source.** (A, **rec.**) OpenFreeMap public vector tiles, with (B) self-hosted Protomaps PMTiles as the zero-egress fallback. (C) OSM raster (Leaflet path). (D) No basemap (d3 choropleth).
