@@ -561,3 +561,51 @@ async def area_boundaries_geojson(
         )
         for row in rows
     ]
+
+
+@dataclass(frozen=True)
+class AreaAggregate:
+    """A per-ward count of eligible deeds for the map. Counts only — never identities or
+    coordinates (docs/M6D-DESIGN.md §4)."""
+
+    area_id: int | None
+    area_name: str
+    deed_count: int
+
+
+async def area_aggregates(
+    session: AsyncSession,
+    deed_ids: Iterable[uuid.UUID],
+    *,
+    since: datetime,
+    until: datetime,
+    category: str | None = None,
+) -> list[AreaAggregate]:
+    """Count the given deeds that are verified and were verified in ``[since, until)``, grouped by
+    ward (``area_id``; a deed with no ward shows under the city fallback name), optionally limited
+    to one ``category``.
+
+    The caller supplies the visibility-filtered deed ids (feed's listed set), so this stays a
+    pure geometry/attribute aggregation: it returns counts only, never identities or coordinates.
+    """
+    ids = set(deed_ids)
+    if not ids:
+        return []
+    stmt = (
+        select(Deed.area_id, Area.name, func.count())
+        .outerjoin(Area, Area.id == Deed.area_id)
+        .where(
+            Deed.id.in_(ids),
+            Deed.status == DeedStatus.VERIFIED,
+            Deed.verified_at >= since,
+            Deed.verified_at < until,
+        )
+        .group_by(Deed.area_id, Area.name)
+    )
+    if category is not None:
+        stmt = stmt.where(Deed.category == category)
+    rows = await session.execute(stmt)
+    return [
+        AreaAggregate(area_id=area_id, area_name=name or DEFAULT_AREA_NAME, deed_count=count)
+        for area_id, name, count in rows
+    ]

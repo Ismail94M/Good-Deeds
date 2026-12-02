@@ -40,6 +40,7 @@ __all__ = [
     "earlier_commenter_ids",
     "follower_ids_page",
     "is_public",
+    "listed_deed_ids",
     "visibility",
     "visible_deed_ids",
 ]
@@ -100,6 +101,17 @@ async def visible_deed_ids(
         if found.viewable:
             visible.add(post.deed_id)
     return visible
+
+
+async def listed_deed_ids(session: AsyncSession) -> set[uuid.UUID]:
+    """Every publicly listed deed id: the anonymous map's eligibility set (docs/M6D-DESIGN.md §4).
+
+    A post is ``listed`` only when its state is published and neither the doer nor the reporter
+    has hidden it, so withdrawn, rejected, removed and held posts are excluded. Visibility only —
+    no identity and no coordinates leave here; the caller aggregates these ids by area in the
+    deeds module.
+    """
+    return set(await session.scalars(select(FeedPost.deed_id).where(FeedPost.listed)))
 
 
 async def visibility(session: AsyncSession, deed_id: uuid.UUID) -> VisibilityView | None:

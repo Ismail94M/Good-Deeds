@@ -13,11 +13,13 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_session
-from app.core.errors import NotFound
+from app.core.errors import AppError, NotFound
 from app.core.ratelimit import Limiter, client_ip
+from app.modules.deeds import service as deeds
 from app.modules.geo import _reads
 from app.modules.geo._limits import GeoConfig, load_geo
-from app.modules.geo.schemas import AreaLayer
+from app.modules.geo._reads import ALL_TIME
+from app.modules.geo.schemas import Aggregates, AreaLayer
 from app.modules.identity.service import CurrentUser
 
 router = APIRouter(tags=["geo"])
@@ -45,3 +47,28 @@ async def areas(
     config = await _enabled_config(session)
     await _limit(limiter, request, user.id, config)
     return await _reads.area_layer(session, config)
+
+
+@router.get("/geo/aggregates", response_model=Aggregates)
+async def aggregates(
+    session: Session,
+    request: Request,
+    limiter: Limiter,
+    user: CurrentUser,
+    period: str = "30",
+    category: str | None = None,
+) -> Aggregates:
+    """Per-ward counts of verified, publicly-listed deeds for the clusters/heatmap/stats.
+
+    ``period`` is a day count from the configured windows or ``all``; ``category`` optionally
+    filters to one deed category. Anonymous: aggregate counts only — no identities, no deed
+    coordinates.
+    """
+    config = await _enabled_config(session)
+    await _limit(limiter, request, user.id, config)
+    allowed_periods = {str(days) for days in config.period_days} | {ALL_TIME}
+    if period not in allowed_periods:
+        raise AppError(f"period must be one of {sorted(allowed_periods)}", code="bad_period")
+    if category is not None and category not in await deeds.category_labels(session):
+        raise AppError("unknown category", code="bad_category")
+    return await _reads.aggregates(session, config, period=period, category=category)
