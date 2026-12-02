@@ -6,7 +6,7 @@ import { makeMe, mockApi, NOT_ONBOARDED, renderApp, signedIn } from '../test/uti
 const siteHeader = () => screen.getAllByRole('banner')[0]
 
 describe('Layout header (D25)', () => {
-  it('shows Home · Leaderboard · My QR · Profile and a Record a deed button when signed in', async () => {
+  it('shows Home · Leaderboard · Map · My QR · Profile and a Record a deed button when signed in', async () => {
     mockApi(signedIn(makeMe()))
     renderApp('/profile')
     const header = siteHeader()
@@ -15,10 +15,12 @@ describe('Layout header (D25)', () => {
 
     const nav = within(header).getByRole('navigation', { name: 'Main' })
     const links = within(nav).getAllByRole('link')
-    // M6: the Profile link starts with my small (decorative) avatar.
+    // M6: the Profile link starts with my small (decorative) avatar. On mobile Home and Profile
+    // show only their icon/avatar, but the text label stays in the accessible name (sr-only span).
     expect(links.map((link) => link.textContent?.replace(/^A(?=Profile)/, ''))).toEqual([
       'Home',
       'Leaderboard',
+      'Map',
       'My QR',
       'Profile',
     ])
