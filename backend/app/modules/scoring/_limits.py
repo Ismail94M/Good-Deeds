@@ -246,3 +246,45 @@ class LeaderboardConfig(RuntimeConfig):
 async def load_leaderboard(session: AsyncSession) -> tuple[int, LeaderboardConfig]:
     """``(version, config)`` of the active ``leaderboard`` config. Fails closed if missing."""
     return await load(session, LeaderboardConfig)
+
+
+# --------------------------------------------------- area rankings (M6d, docs/M6D-DESIGN.md §10)
+
+
+class AreaRankingConfig(RuntimeConfig):
+    """Config namespace ``area_ranking`` (M6d): the fair, log-scaled composite that ranks *areas*
+    against each other — never raw deed counts. Weights, thresholds and periods are PO-tunable by
+    publishing a new version. No population normalization in v1 (Q9); the beneficiary term is kept
+    but may be weighted 0 until a reliable source exists.
+    """
+
+    namespace = "area_ranking"
+
+    enabled: bool
+    # Composite weights (all >= 0). Score = sum of w * log1p(metric), plus consistency as a ratio.
+    weight_deeds: float = Field(ge=0, le=100)
+    weight_impact: float = Field(ge=0, le=100)
+    weight_contributors: float = Field(ge=0, le=100)
+    weight_beneficiaries: float = Field(ge=0, le=100)
+    weight_consistency: float = Field(ge=0, le=100)
+    # Minimum sample before an area is ranked (else "building momentum", not placed).
+    min_deeds: int = Field(ge=1, le=100_000)
+    min_contributors: int = Field(ge=1, le=100_000)
+    # Rolling windows (days) offered; all-time is handled separately.
+    period_days: tuple[int, ...]
+    page_size: int = Field(ge=1, le=200)
+
+    @model_validator(mode="after")
+    def _valid(self) -> Self:
+        if not self.period_days:
+            raise ValueError("period_days must not be empty")
+        if len(set(self.period_days)) != len(self.period_days):
+            raise ValueError("period_days must not repeat")
+        if any(days <= 0 for days in self.period_days):
+            raise ValueError("period_days must be positive")
+        return self
+
+
+async def load_area_ranking(session: AsyncSession) -> tuple[int, AreaRankingConfig]:
+    """``(version, config)`` of the active ``area_ranking`` config. Fails closed if missing."""
+    return await load(session, AreaRankingConfig)

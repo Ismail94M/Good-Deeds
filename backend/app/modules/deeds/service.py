@@ -500,6 +500,19 @@ async def region_ancestor_map(session: AsyncSession, kind: RegionKind) -> dict[i
     return {descendant: ancestor for descendant, ancestor in rows}
 
 
+async def regions_at_under(
+    session: AsyncSession, parent_id: int, kind: RegionKind
+) -> dict[int, RegionView]:
+    """Every region of ``kind`` that is ``parent_id`` itself or a descendant of it (via the
+    closure). Used to scope an area ranking to one parent, e.g. the wards of a city (M6d §10)."""
+    rows = await session.scalars(
+        select(Region)
+        .join(RegionClosure, RegionClosure.descendant_id == Region.id)
+        .where(RegionClosure.ancestor_id == parent_id, Region.kind == kind)
+    )
+    return {r.id: _region_view(r) for r in rows}
+
+
 async def default_region(session: AsyncSession) -> RegionView:
     """The region a deed without a ward counts in (``fallback_region_code``, the city): also the
     default leaderboard (docs/M4-DESIGN.md §3.3 #6)."""
