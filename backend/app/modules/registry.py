@@ -25,6 +25,7 @@ MODULES: list[str] = [
     "fraud",  # M5: detectors, flag cases, prize holds, review, notices and appeals
     "notifications",  # M6A: in-app notifications, preferences, mutes, network fan-out
     "showcase",  # M6C: achievement share cards, the public /s/{code} page, LinkedIn sharing
+    "geo",  # M6d: anonymous geographic map of verified deeds, stats and area-wise rankings
 ]
 
 _OPTIONAL_PARTS = ("models", "handlers", "jobs")

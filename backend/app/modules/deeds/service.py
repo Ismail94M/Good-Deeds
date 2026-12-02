@@ -9,9 +9,10 @@ import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
-from sqlalchemy import Select, func, select
+from geoalchemy2 import Geometry
+from sqlalchemy import ColumnElement, Select, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.deeds._areas import DEFAULT_AREA_NAME
@@ -506,3 +507,57 @@ async def default_region(session: AsyncSession) -> RegionView:
     if region is None:
         raise RuntimeError(f"No region with fallback_region_code {limits.fallback_region_code!r}")
     return region
+
+
+# --------------------------------------------------- area geometry (M6d, docs/M6D-DESIGN.md §4)
+
+
+@dataclass(frozen=True)
+class AreaBoundary:
+    """A ward's administrative polygon and centroid, for the geographic map's area layer.
+
+    This is public ward (GBA boundary) geometry — an administrative shape already implied by the
+    ward ``name`` — never a deed's location. A deed's own ``location`` still never leaves this
+    module (M6d keeps the no-coordinate-egress rule for deed points; see docs/M6D-DESIGN.md).
+    ``boundary_geojson`` is an RFC 7946 geometry string; the centroid is ``(lat, lng)``.
+    """
+
+    id: int
+    name: str
+    boundary_geojson: str
+    centroid_lat: float
+    centroid_lng: float
+
+
+async def area_boundaries_geojson(
+    session: AsyncSession, *, simplify_degrees: float = 0.0
+) -> list[AreaBoundary]:
+    """Every ward's boundary (as GeoJSON) and centroid, ordered by id, for the map's area layer.
+
+    ``simplify_degrees`` (> 0) simplifies each polygon with ``ST_SimplifyPreserveTopology`` to
+    shrink the payload (tolerance in SRID-4326 degrees). Administrative ward geometry only.
+    """
+    full = cast(Area.boundary, Geometry)
+    geom: ColumnElement[Any] = full
+    if simplify_degrees > 0:
+        geom = func.ST_SimplifyPreserveTopology(full, simplify_degrees)
+    centroid = func.ST_Centroid(full)
+    rows = await session.execute(
+        select(
+            Area.id,
+            Area.name,
+            func.ST_AsGeoJSON(geom),
+            func.ST_Y(centroid),
+            func.ST_X(centroid),
+        ).order_by(Area.id)
+    )
+    return [
+        AreaBoundary(
+            id=row[0],
+            name=row[1],
+            boundary_geojson=row[2],
+            centroid_lat=row[3],
+            centroid_lng=row[4],
+        )
+        for row in rows
+    ]
