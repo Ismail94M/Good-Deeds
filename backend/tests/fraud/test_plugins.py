@@ -117,8 +117,7 @@ def test_findings_carry_numbers_and_codes_only() -> None:
         Finding(FlagCaseType.RING, frozenset(), frozenset({deed_id}))
     # M7B: a subject-only finding (no deeds) is allowed — the invite anomaly is about registrations.
     assert (
-        Finding(FlagCaseType.INVITE_ANOMALY, frozenset({user}), frozenset()).deed_ids
-        == frozenset()
+        Finding(FlagCaseType.INVITE_ANOMALY, frozenset({user}), frozenset()).deed_ids == frozenset()
     )
 
 
