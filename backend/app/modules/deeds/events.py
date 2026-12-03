@@ -13,7 +13,7 @@ from typing import Literal
 
 from app.core.events import DomainEvent
 
-Method = Literal["qr_scan", "invite_accept"]
+Method = Literal["qr_scan", "invite_accept", "referral"]
 
 
 class DeedSubmitted(DomainEvent):

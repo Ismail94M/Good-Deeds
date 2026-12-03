@@ -96,6 +96,7 @@ __all__ = [
     # M7A referral capture.
     "referral_link",
     "referral_preview",
+    "system_user_id",
 ]
 
 MIN_AGE_YEARS = 18
@@ -114,6 +115,21 @@ def _now() -> datetime:
 
 async def get_user(session: AsyncSession, user_id: uuid.UUID) -> User | None:
     return await session.get(User, user_id)
+
+
+_system_user_id: uuid.UUID | None = None
+
+
+async def system_user_id(session: AsyncSession) -> uuid.UUID:
+    """The "Good Deeds" system account id — the reporter on M7A referral credit deeds. Seeded by
+    migration 0040; cached after the first lookup (the id is stable)."""
+    global _system_user_id
+    if _system_user_id is None:
+        _system_user_id = await session.scalar(
+            select(User.id).where(User.is_system.is_(True)).order_by(User.created_at).limit(1)
+        )
+        assert _system_user_id is not None, "system account missing (migration 0040)"
+    return _system_user_id
 
 
 async def is_active(session: AsyncSession, user_id: uuid.UUID) -> bool:

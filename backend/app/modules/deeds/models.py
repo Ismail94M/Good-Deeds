@@ -342,14 +342,16 @@ class Deed(Base):
             "location_accuracy_m IS NULL OR location_accuracy_m > 0",
             name="location_accuracy_positive",
         ),
-        # (doer, reporter, IST day) for both paths; the QR path is also covered on qr_scans.
+        # (doer, reporter, IST day) for both paths; the QR path is also covered on qr_scans. M7A:
+        # referral credit deeds are excluded — one inviter can earn several in a day (all with the
+        # system reporter), and duplicate credit is prevented at the ``referrals`` level instead.
         Index(
             "uq_deeds_pair_day",
             "doer_user_id",
             "reporter_user_id",
             "report_day",
             unique=True,
-            postgresql_where=text("doer_user_id IS NOT NULL"),
+            postgresql_where=text("doer_user_id IS NOT NULL AND verification_method <> 'referral'"),
         ),
         Index("ix_deeds_location", "location", postgresql_using="gist"),
         Index("ix_deeds_doer_occurred_at", "doer_user_id", "occurred_at"),

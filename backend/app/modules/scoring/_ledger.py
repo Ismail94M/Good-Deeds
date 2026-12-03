@@ -206,6 +206,17 @@ def _frozen_pair(entry: PointsLedger | None) -> _Pair | None:
     return _Pair(int(entry.breakdown["pair_ordinal"]), int(entry.breakdown["pair_percent"]))
 
 
+def _counterpart(
+    inputs: deeds.ScoringInputs, doer_row: bool, doer_id: uuid.UUID
+) -> uuid.UUID | None:
+    """The other party on a ledger row (the reporter on a doer row, the doer on a reporter row).
+    M7A: a referral credit deed has no real counterpart (its reporter is the system account), so it
+    stays out of reporter concentration and the distinct-reporter tie-break."""
+    if inputs.verification_method == deeds.VerificationMethod.REFERRAL:
+        return None
+    return inputs.reporter_id if doer_row else doer_id
+
+
 class _Reconciler:
     def __init__(
         self,
@@ -231,6 +242,10 @@ class _Reconciler:
         pair = _frozen_pair(frozen)
         if pair is not None:
             return pair
+        # M7A: a referral credit deed has the shared system account as its reporter, which is not a
+        # colluding pair — never dampen it. Full points, ordinal 1.
+        if self.inputs.verification_method == deeds.VerificationMethod.REFERRAL:
+            return _Pair(1, 100)
         if self._ordinal is None:
             self._ordinal = max(
                 1,
@@ -298,6 +313,10 @@ class _Reconciler:
 
     async def reporter_target(self, entries: _RoleEntries) -> Target | None:
         if self.inputs.status != deeds.DeedStatus.VERIFIED:
+            return None
+        # M7A: a referral credit deed's "reporter" is the system account; it earns nothing and
+        # never appears in concentration (the doer row below also carries a null counterpart).
+        if self.inputs.verification_method == deeds.VerificationMethod.REFERRAL:
             return None
         cap = self.config.reporter_daily_cap
         if await self._capped(LedgerRole.REPORTER, self.inputs.reporter_id, cap):
@@ -390,7 +409,9 @@ class _Reconciler:
             region_id=region_id,
             reason=reason,
             breakdown=breakdown,
-            counterpart_user_id=self.inputs.reporter_id if doer_row else self.doer_id,
+            # M7A: referral credit deeds carry no real counterpart, so they stay out of reporter
+            # concentration and the distinct-reporter tie-break.
+            counterpart_user_id=_counterpart(self.inputs, doer_row, self.doer_id),
             reverses_entry_id=reverses,
             verified_at=self.verified_at,
             earned_on=self.day,
