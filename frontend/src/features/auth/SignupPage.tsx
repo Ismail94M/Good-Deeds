@@ -47,12 +47,17 @@ const CODE_FIELDS: Record<string, Field> = {
 export function SignupPage() {
   const { signup } = useAuth()
   const [params] = useSearchParams()
-  // M7A: a /join?ref=<handle> link pre-attributes the inviter.
+  // M7A: a /join?ref=<handle> link, or M7B: an /invite/{token} in-person QR, pre-attributes
+  // the inviter (the QR token takes precedence).
   const ref = params.get('ref') ?? undefined
+  const inviteToken = params.get('invite_token') ?? undefined
   const { data: inviter } = useQuery({
-    queryKey: ['referral-preview', ref],
-    queryFn: () => identityApi.referralPreview(ref as string),
-    enabled: Boolean(ref),
+    queryKey: ['invite-preview', inviteToken ?? ref],
+    queryFn: () =>
+      inviteToken
+        ? identityApi.invitePreview(inviteToken)
+        : identityApi.referralPreview(ref as string),
+    enabled: Boolean(inviteToken || ref),
     retry: false,
   })
   const [values, setValues] = useState<Values>(EMPTY)
@@ -100,7 +105,7 @@ export function SignupPage() {
         date_of_birth: values.date_of_birth,
         accept_terms: true,
         accept_privacy: true,
-        ...(ref ? { ref } : {}),
+        ...(inviteToken ? { invite_token: inviteToken } : ref ? { ref } : {}),
       })
       setDone(true)
     } catch (err) {

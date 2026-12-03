@@ -48,7 +48,10 @@ import { LeaderboardPage } from '../features/scoring/LeaderboardPage'
 import { MyPointsPage } from '../features/scoring/MyPointsPage'
 import { GeoMapPage } from '../features/geo/GeoMapPage'
 import { InvitePage } from '../features/referral/InvitePage'
+import { InvitationsPage } from '../features/referral/InvitationsPage'
+import { InviteTokenRedirect } from '../features/referral/InviteTokenRedirect'
 import { JoinRedirect } from '../features/referral/JoinRedirect'
+import { RecognisePage } from '../features/referral/RecognisePage'
 import { NotFoundPage } from './NotFoundPage'
 import { RedirectIfAuthed, RequireAuth, RequireOnboarded, RequireRole } from './guards'
 import { Layout } from './Layout'
@@ -65,6 +68,8 @@ export const routes: RouteObject[] = [
       { path: '/verify-email', element: <VerifyEmailPage /> },
       // M7A: the friendly invite link redirects into sign-up carrying ?ref.
       { path: '/join', element: <JoinRedirect /> },
+      // M7B: a scanned in-person QR opens /invite/{token}; carry it into sign-up.
+      { path: '/invite/:token', element: <InviteTokenRedirect /> },
       {
         element: <RedirectIfAuthed />,
         children: [
@@ -101,6 +106,8 @@ export const routes: RouteObject[] = [
           // (D128, proxied in vite.config.ts), so no route here may start with `/s/`.
           { path: '/me/share', element: <ShareComposerPage /> },
           { path: '/me/shares', element: <SharedPagesPage /> },
+          // M7B: confirm/decline in-person invitations and add an optional recognition note.
+          { path: '/me/invitations', element: <InvitationsPage /> },
         ],
       },
       {
@@ -108,6 +115,8 @@ export const routes: RouteObject[] = [
         children: [
           { path: '/me/qr', element: <MyQrPage /> },
           { path: '/invite', element: <InvitePage /> },
+          // M7B: show the rotating in-person invite QR (onboarded members only).
+          { path: '/recognise', element: <RecognisePage /> },
           { path: '/me/deeds/:id/edit', element: <EditDeedPage /> },
           { path: '/me/self-logs', element: <SelfLogsPage /> },
           { path: '/me/self-logs/new', element: <SelfLogFormPage /> },

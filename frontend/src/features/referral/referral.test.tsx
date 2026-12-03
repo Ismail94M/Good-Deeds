@@ -59,3 +59,86 @@ describe('M7A referral — invite page', () => {
     expect(screen.getByRole('button', { name: /copy link/i })).toBeInTheDocument()
   })
 })
+
+describe('M7B in-person invite — sign-up with an invite token', () => {
+  it('shows the inviter and sends invite_token in the sign-up payload', async () => {
+    const api = mockApi({
+      'GET /invite/TOK123/preview': {
+        status: 200,
+        body: { handle: 'asha', display_name: 'Asha' },
+      },
+      'POST /auth/signup': { status: 202, body: { detail: 'Check your inbox.' } },
+    })
+    const user = userEvent.setup()
+    renderApp('/invite/TOK123')
+
+    expect(await screen.findByText(/Asha/)).toBeInTheDocument()
+    await user.type(screen.getByLabelText('Your name'), 'Dev Rao')
+    await user.type(screen.getByLabelText('Handle'), 'dev')
+    await user.type(screen.getByLabelText('Email address'), 'dev@example.com')
+    await user.type(screen.getByLabelText('Password'), 'kindness-123')
+    await user.type(screen.getByLabelText('Date of birth'), yearsAgo(25))
+    await user.click(screen.getByRole('checkbox', { name: /i agree to the terms/i }))
+    await user.click(screen.getByRole('checkbox', { name: /privacy notice/i }))
+    await user.click(screen.getByRole('button', { name: 'Sign up' }))
+
+    expect(await screen.findByRole('heading', { name: 'Check your email' })).toBeInTheDocument()
+    const body = api.calls('POST /auth/signup')[0].body as Record<string, unknown>
+    expect(body).toMatchObject({ handle: 'dev', invite_token: 'TOK123' })
+    expect(body.ref).toBeUndefined()
+  }, 15000)
+})
+
+describe('M7B invitations — confirm and decline', () => {
+  const pending = {
+    items: [
+      {
+        referral_id: 'r1',
+        invitee: { handle: 'dev', display_name: 'Dev Rao', avatar: null },
+        created_at: new Date().toISOString(),
+      },
+    ],
+    recognition_kinds: ['helped_someone', 'other'],
+  }
+
+  it('confirms with a recognition note', async () => {
+    const api = mockApi({
+      ...signedIn(makeMe()),
+      'POST /media/avatars/urls': { body: { items: {} } },
+      'GET /me/invitations': { body: pending },
+      'POST /referrals/r1/confirm': { body: { referral_id: 'r1', status: 'confirmed' } },
+    })
+    const user = userEvent.setup()
+    renderApp('/me/invitations')
+
+    await user.click(await screen.findByRole('button', { name: 'Confirm' }))
+    await user.selectOptions(screen.getByLabelText(/how do you know them/i), 'helped_someone')
+    await user.type(screen.getByLabelText(/a note to remember/i), 'Met at the clean-up')
+    await user.click(screen.getByRole('button', { name: 'Submit recognition' }))
+
+    expect(api.calls('POST /referrals/r1/confirm')[0].body).toMatchObject({
+      recognition_kind: 'helped_someone',
+      recognition_note: 'Met at the clean-up',
+    })
+  }, 15000)
+
+  it('skip for now confirms without a note, and decline calls decline', async () => {
+    const api = mockApi({
+      ...signedIn(makeMe()),
+      'POST /media/avatars/urls': { body: { items: {} } },
+      'GET /me/invitations': { body: pending },
+      'POST /referrals/r1/confirm': { body: { referral_id: 'r1', status: 'confirmed' } },
+      'POST /referrals/r1/decline': { body: { referral_id: 'r1', status: 'declined' } },
+    })
+    const user = userEvent.setup()
+    renderApp('/me/invitations')
+
+    await user.click(await screen.findByRole('button', { name: 'Confirm' }))
+    await user.click(screen.getByRole('button', { name: 'Skip for now' }))
+    expect(api.calls('POST /referrals/r1/confirm')[0].body).toMatchObject({})
+
+    await user.click(await screen.findByRole('button', { name: 'Confirm' }))
+    await user.click(screen.getByRole('button', { name: /don.t recognise/i }))
+    expect(api.calls('POST /referrals/r1/decline')).toHaveLength(1)
+  }, 15000)
+})

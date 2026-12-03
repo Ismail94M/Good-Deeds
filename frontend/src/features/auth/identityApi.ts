@@ -55,6 +55,17 @@ export type SignupRequest = {
   accept_privacy: true
   /** M7A: the inviter's handle from a /join?ref=… link. */
   ref?: string
+  /** M7B: the in-person invite-QR token from /invite/{token}. */
+  invite_token?: string
+}
+
+/** M7B: my rotating in-person invite QR. */
+export type InviteQr = {
+  token: string
+  scan_url: string
+  expires_at: string
+  refresh_after_seconds: number
+  window_seconds: number
 }
 
 /** M7A: my shareable invite (code = my handle). */
@@ -130,6 +141,9 @@ export const identityApi = {
   phoneVerify: (phone: string, code: string) =>
     apiPost<Me>('/users/me/phone/verify', { phone, code }),
   qr: () => apiGet<QrCode>('/users/me/qr'),
+  inviteQr: () => apiGet<InviteQr>('/users/me/invite-qr'),
+  invitePreview: (token: string) =>
+    apiGet<ReferralPreview>(`/invite/${encodeURIComponent(token)}/preview`),
   referralLink: () => apiGet<ReferralLink>('/users/me/referral'),
   referralPreview: (ref: string) =>
     apiGet<ReferralPreview>(`/referrals/preview?ref=${encodeURIComponent(ref)}`),

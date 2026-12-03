@@ -29,6 +29,7 @@ export type NotificationLinkKind =
   | 'guidelines'
   | 'connections'
   | 'settings'
+  | 'invitations'
 
 /** A `UserRef`; `handle` is null for an unavailable account (silhouette, no link). */
 export type NotificationActor = {

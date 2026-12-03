@@ -379,6 +379,7 @@ describe('notification helpers', () => {
     expect(linkHref({ kind: 'deed', target: 'd1' })).toBe('/deeds/d1')
     expect(linkHref({ kind: 'my_deed', target: 'd1' })).toBe('/me/deeds/d1')
     expect(linkHref({ kind: 'reviews', target: null })).toBe('/me/reviews')
+    expect(linkHref({ kind: 'invitations', target: null })).toBe('/me/invitations')
     expect(linkHref({ kind: 'home', target: null })).toBe('/')
     expect(linkHref({ kind: 'guidelines', target: 'community' })).toBe('/community-guidelines')
     expect(linkHref({ kind: 'guidelines', target: 'photo' })).toBe('/photo-guidelines')
