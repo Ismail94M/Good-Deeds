@@ -89,27 +89,21 @@ tracked separately by `credit_deed_id`/`credited_at` (D-M7B-5):
 - New columns on `referrals`: `source`, `confirmed_at`, `declined_at`, `expires_at`,
   `recognition_deed_id` (the optional §6 deed, independent of `credit_deed_id`).
 
-## 6. Deed recognition (optional, separate) — **OPEN DECISION O1**
+## 6. Recognition note (optional) — **DECIDED (PO): note only, no deed**
 
-The confirmation sheet lets the inviter optionally describe a good deed. Per D-M7B-5 it must enter
-the **existing** verification workflow and must **not** auto-verify or grant points. How the report
-is created without an in-the-moment QR scan is the one real open call:
+When the inviter confirms, the bottom-sheet offers an **optional** recognition — a **note**, not a
+deed:
+- a **generic dropdown** of simple predefined options (e.g. "Helped someone", "A kind neighbour",
+  "A friend I trust", "Met at an event", "Other"), and/or
+- an **optional free-text** appreciation/description.
 
-- **O1-A (recommended) — a pending, independently-verifiable report:** "Submit recognition" files a
-  deed (reporter = inviter, doer = newcomer) in a non-counted, non-prize state that follows the
-  normal path to verification (it becomes a real verified deed only through the existing
-  corroboration/QR rules; until then it grants nothing). Reuses the invite-deed structure
-  (`_invites`), scoped to a confirmed referral pair, behind config. Honors "enters verification
-  workflow" + "never auto-verified".
-- **O1-B — description saved as a note now; deed logged later via the normal scan flow:** simplest
-  and safest (zero new verification surface), but the description doesn't itself "enter the deed
-  workflow" until the inviter scans the newcomer's QR later.
-- **O1-C — defer deed-recognition to a follow-up;** ship the confirm/decline/expire core now, keep
-  the description field hidden. Smallest v1.
-
-I recommend **O1-A** but want your call, because it's the only part that adds deed-verification
-surface and it's where "never confuse referral growth with verified impact" must be enforced
-exactly.
+The inviter may pick a generic option, write custom text, both, or skip. The note is **saved on the
+referral/confirmation** (new nullable `recognition_kind` + `recognition_note` columns). It
+**does not create a deed, does not verify anything, and awards no impact/referral points.** To
+formally report a good deed, the inviter uses the existing **Record-a-deed** flow and scans the
+newcomer's QR — all existing verification/fraud/scoring rules stay unchanged. This keeps "referral
+growth" strictly separate from "verified community impact" (D-M7B-5), with zero new
+deed-verification surface.
 
 ## 7. Security & abuse (D-M7B-1, D-M7B-4)
 
@@ -170,10 +164,15 @@ thresholds in the `fraud` config (`detectors_enabled.suspicious_invitation`, win
    fraud/verification intact. (Run suites **sequentially** — memory-constrained machine.)
 8. **docs/SEC:** `docs/M7B-SEC.md` + focused pentest before any push.
 
-## 12. Open decisions for the PO
-- **O1 (deed recognition mechanism)** — A (pending independently-verifiable report, recommended) /
-  B (note now, deed via later scan) / C (defer to follow-up).
-- **O2 — confirmation scope:** apply only to QR/in-person referrals (recommended; M7A link referrals
-  stay auto-`CONFIRMED`), or require confirmation for link referrals too?
-- **O3 — expiry default:** 7 days (per your spec) — confirm, and whether an expired referral may be
-  re-created if the person is invited again.
+## 12. Decisions (resolved, PO 2026-12-03)
+- **O1 → recognition is a NOTE only** (generic dropdown + optional custom text), saved on the
+  confirmation; no deed, no verification, no points (see §6).
+- **O2 → confirmation applies to QR/in-person referrals only**; M7A link referrals stay
+  auto-`CONFIRMED` (`source = link`).
+- **O3 → 7-day configurable expiry, re-invite allowed** (an `EXPIRED`/`DECLINED` referral is
+  terminal, but the invitee may receive a fresh referral row if invited again — the once-per-invitee
+  unique constraint is relaxed to once-per-*active* referral).
+
+Note (O3 impact): `referrals.invitee_user_id` is UNIQUE today. To allow re-invite after
+expiry/decline, replace it with a **partial** unique index on `invitee_user_id WHERE status IN
+('awaiting_confirmation','confirmed')` so only one *active* referral per invitee exists at a time.
