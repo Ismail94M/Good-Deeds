@@ -185,7 +185,10 @@ async def get_user_by_handle(session: AsyncSession, handle: str) -> User | None:
         handle.encode("utf-8")
     except UnicodeEncodeError:
         return None
-    return await session.scalar(select(User).where(User.handle == handle.lower()))
+    # M7A: the "Good Deeds" system account is never a lookupable profile.
+    return await session.scalar(
+        select(User).where(User.handle == handle.lower(), User.is_system.is_(False))
+    )
 
 
 async def device_hashes(session: AsyncSession, user_id: uuid.UUID) -> set[str]:
