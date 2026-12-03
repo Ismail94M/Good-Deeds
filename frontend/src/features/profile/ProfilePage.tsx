@@ -137,6 +137,26 @@ export function ProfilePage() {
         </svg>
         Share your achievements
       </button>
+      <Link
+        to="/invite"
+        className={`inline-flex min-h-12 items-center justify-center gap-2 rounded-lg border border-brand-100 bg-brand-50 px-4 font-semibold text-brand-900 hover:bg-brand-100 ${focusRing}`}
+      >
+        <svg
+          aria-hidden
+          viewBox="0 0 24 24"
+          className="size-4.5"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M16 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2" />
+          <circle cx="9.5" cy="8" r="4" />
+          <path d="M19 8v6M22 11h-6" />
+        </svg>
+        Invite a friend
+      </Link>
       <div className="grid grid-cols-2 gap-2">
         <Link
           to="/me/self-logs/new"

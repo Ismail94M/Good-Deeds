@@ -47,6 +47,8 @@ import { SelfLogsPage } from '../features/selflog/SelfLogsPage'
 import { LeaderboardPage } from '../features/scoring/LeaderboardPage'
 import { MyPointsPage } from '../features/scoring/MyPointsPage'
 import { GeoMapPage } from '../features/geo/GeoMapPage'
+import { InvitePage } from '../features/referral/InvitePage'
+import { JoinRedirect } from '../features/referral/JoinRedirect'
 import { NotFoundPage } from './NotFoundPage'
 import { RedirectIfAuthed, RequireAuth, RequireOnboarded, RequireRole } from './guards'
 import { Layout } from './Layout'
@@ -61,6 +63,8 @@ export const routes: RouteObject[] = [
       { path: '/', element: <HomePage /> },
       // M6B: the email-verification link works signed in or out.
       { path: '/verify-email', element: <VerifyEmailPage /> },
+      // M7A: the friendly invite link redirects into sign-up carrying ?ref.
+      { path: '/join', element: <JoinRedirect /> },
       {
         element: <RedirectIfAuthed />,
         children: [
@@ -103,6 +107,7 @@ export const routes: RouteObject[] = [
         element: <RequireOnboarded />,
         children: [
           { path: '/me/qr', element: <MyQrPage /> },
+          { path: '/invite', element: <InvitePage /> },
           { path: '/me/deeds/:id/edit', element: <EditDeedPage /> },
           { path: '/me/self-logs', element: <SelfLogsPage /> },
           { path: '/me/self-logs/new', element: <SelfLogFormPage /> },

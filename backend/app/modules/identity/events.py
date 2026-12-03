@@ -10,6 +10,16 @@ class UserRegistered(DomainEvent):
     method: str  # "password" | "google" | "facebook"
 
 
+class MemberReferred(DomainEvent):
+    """A new member signed up with another member's handle as ``ref`` (M7A). The inviter earns a
+    Verified Deed later, when this invitee completes their first independently-verified deed; deeds
+    records the inviter→invitee link. No PII — ids only."""
+
+    event_type = "identity.member_referred"
+    inviter_user_id: uuid.UUID
+    invitee_user_id: uuid.UUID
+
+
 class PhoneVerified(DomainEvent):
     event_type = "identity.phone_verified"
     user_id: uuid.UUID

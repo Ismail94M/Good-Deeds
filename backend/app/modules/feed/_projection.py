@@ -43,6 +43,11 @@ async def sync_post(
     deed = await deeds.get_deed(session, deed_id)
     if deed is None:
         return None
+    # M7A: a referral credit deed is private to the inviter — never publish it to the feed or map
+    # (it has no witness or place). The Verified Deeds count reads the deeds table directly, so it
+    # still counts.
+    if deed.verification_method == deeds.VerificationMethod.REFERRAL:
+        return None
     if (
         deed.status == deeds.DeedStatus.VERIFIED
         and deed.doer_id is not None

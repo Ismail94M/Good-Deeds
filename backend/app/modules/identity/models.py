@@ -3,6 +3,7 @@ from datetime import datetime
 from enum import StrEnum
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     Enum,
@@ -77,6 +78,9 @@ class User(Base):
     avatar_ref: Mapped[str | None] = mapped_column(String(80))
     avatar_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
+    # M7A: a non-loginable system account (the "Good Deeds" referral reporter). Never shown in
+    # search, leaderboards or the feed; only ever the reporter on referral credit deeds.
+    is_system: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     role: Mapped[Role] = mapped_column(_enum(Role, "role"), default=Role.MEMBER)
     # Included in access tokens; bumping it invalidates every access token already issued.
     token_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")

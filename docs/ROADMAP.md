@@ -132,6 +132,17 @@ Each milestone is built, tested and reviewed by the product owner before the nex
 
 **Parked: Monthly Challenges** (was M6C under Q96; parked by the PO 2026-11-28). Design kept in `docs/M6-DESIGN.md` §13.
 
+**M7A Referral as a Verified Deed** — **Built** (2026-12-03; branch `m7a-referral`; design
+`docs/M7A-DESIGN.md`, decisions D-M7A-1..4; security review `docs/M7A-SEC.md`, 0 high/0 med/3 low;
+migrations 0040–0041). A member can invite unlimited people to join (a personal `/join?ref=<handle>`
+link/QR). When an invitee completes their **first independently-verified deed**, the inviter earns
+**one Verified Deed** — a real referral-method deed (system "Good Deeds" reporter, no location),
+credited once per invitee. It folds into the inviter's existing Verified Deeds count, points,
+impact, leaderboards and Kindness Hero (fully prize-eligible, D-M7A-1), but is never shown in the
+public feed or on the map. Safeguards: self-referral and duplicate credit blocked, the inviter can't
+witness their own invitee (independence), shared-device withholding, a monthly prize-rank cap, and
+auto-reversal if the qualifying deed is invalidated. No separate "People Inspired" metric.
+
 **M7 Moderation**
 - Report a post. (Comment reporting and removal were moved into M3, PO decision Q38.)
 - AI pre-screen (flags only, never auto-removes).

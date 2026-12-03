@@ -88,6 +88,17 @@ class DeedStatus(StrEnum):
 class VerificationMethod(StrEnum):
     QR_SCAN = "qr_scan"
     INVITE_ACCEPT = "invite_accept"
+    # M7A: the inviter's referral credit deed (no scan, no location, system reporter).
+    REFERRAL = "referral"
+
+
+class ReferralStatus(StrEnum):
+    """Lifecycle of one inviter→invitee referral (M7A). ``credited`` once the invitee's first
+    independent deed earns the inviter their Verified Deed; back to ``pending`` if that deed is
+    later invalidated, so a genuine later deed can re-credit (O3)."""
+
+    PENDING = "pending"
+    CREDITED = "credited"
 
 
 class InviteSentVia(StrEnum):
@@ -331,14 +342,16 @@ class Deed(Base):
             "location_accuracy_m IS NULL OR location_accuracy_m > 0",
             name="location_accuracy_positive",
         ),
-        # (doer, reporter, IST day) for both paths; the QR path is also covered on qr_scans.
+        # (doer, reporter, IST day) for both paths; the QR path is also covered on qr_scans. M7A:
+        # referral credit deeds are excluded — one inviter can earn several in a day (all with the
+        # system reporter), and duplicate credit is prevented at the ``referrals`` level instead.
         Index(
             "uq_deeds_pair_day",
             "doer_user_id",
             "reporter_user_id",
             "report_day",
             unique=True,
-            postgresql_where=text("doer_user_id IS NOT NULL"),
+            postgresql_where=text("doer_user_id IS NOT NULL AND verification_method <> 'referral'"),
         ),
         Index("ix_deeds_location", "location", postgresql_using="gist"),
         Index("ix_deeds_doer_occurred_at", "doer_user_id", "occurred_at"),
@@ -453,6 +466,47 @@ class Invite(Base):
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # PRD `accepted_phone`, as a keyed hash (DPDP).
     accepted_phone_hash: Mapped[str | None] = mapped_column(String(64))
+
+
+class Referral(Base):
+    """One member's referral of another (M7A, docs/M7A-DESIGN.md).
+
+    Captured when the invitee signs up with the inviter's handle as ``ref``. The inviter earns one
+    Verified Deed when the invitee completes their first independently-verified deed, at most once
+    per invitee. If that qualifying deed is later invalidated the credit reverses and the referral
+    returns to ``pending`` so a genuine later deed can re-credit (O3).
+    """
+
+    __tablename__ = "referrals"
+    __table_args__ = (
+        CheckConstraint("inviter_user_id <> invitee_user_id", name="not_self"),
+        CheckConstraint(
+            "(status = 'credited') = (credit_deed_id IS NOT NULL)", name="credited_has_deed"
+        ),
+        Index("ix_referrals_inviter_user_id", "inviter_user_id"),
+        Index("ix_referrals_qualifying_deed_id", "qualifying_deed_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    inviter_user_id: Mapped[uuid.UUID] = mapped_column(_users_fk())
+    # One referral per invitee: each invited person can generate credit only once at a time.
+    invitee_user_id: Mapped[uuid.UUID] = mapped_column(_users_fk(), unique=True)
+    status: Mapped[ReferralStatus] = mapped_column(
+        _enum(ReferralStatus, "referral_status"), default=ReferralStatus.PENDING
+    )
+    # The invitee's first independently-verified deed that earned the credit (null until credited).
+    qualifying_deed_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("deeds.id", ondelete="RESTRICT")
+    )
+    # The inviter's referral Verified Deed (null until credited).
+    credit_deed_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("deeds.id", ondelete="RESTRICT")
+    )
+    credited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
 
 
 class VerificationEvent(Base):

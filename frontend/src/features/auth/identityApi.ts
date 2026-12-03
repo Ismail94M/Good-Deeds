@@ -53,7 +53,15 @@ export type SignupRequest = {
   date_of_birth: string
   accept_terms: true
   accept_privacy: true
+  /** M7A: the inviter's handle from a /join?ref=… link. */
+  ref?: string
 }
+
+/** M7A: my shareable invite (code = my handle). */
+export type ReferralLink = { code: string; url: string }
+
+/** M7A: who invited you, for the join screen. */
+export type ReferralPreview = { handle: string; display_name: string }
 
 /** PT-003: verify-first sign-up returns a neutral result and no session. */
 export type SignupResult = { detail: string }
@@ -122,6 +130,9 @@ export const identityApi = {
   phoneVerify: (phone: string, code: string) =>
     apiPost<Me>('/users/me/phone/verify', { phone, code }),
   qr: () => apiGet<QrCode>('/users/me/qr'),
+  referralLink: () => apiGet<ReferralLink>('/users/me/referral'),
+  referralPreview: (ref: string) =>
+    apiGet<ReferralPreview>(`/referrals/preview?ref=${encodeURIComponent(ref)}`),
   rotateQr: () => apiPost<QrCode>('/users/me/qr/rotate'),
   profile: (handle: string) => apiGet<PublicProfile>(`/users/${encodeURIComponent(handle)}`),
 }

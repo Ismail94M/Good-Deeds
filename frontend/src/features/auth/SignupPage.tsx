@@ -1,9 +1,11 @@
 import { useState, type FormEvent } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
 import { Button, ErrorAlert, PasswordField, TextField, TextLink } from '../../components/ui'
 import { ApiError, errorMessage } from '../../lib/api'
 import { AuthShell } from './AuthShell'
 import { useAuth } from './authContext'
+import { identityApi } from './identityApi'
 import { ConsentFields } from './ConsentFields'
 import { SocialButtons } from './social/SocialButtons'
 import {
@@ -45,6 +47,14 @@ const CODE_FIELDS: Record<string, Field> = {
 export function SignupPage() {
   const { signup } = useAuth()
   const [params] = useSearchParams()
+  // M7A: a /join?ref=<handle> link pre-attributes the inviter.
+  const ref = params.get('ref') ?? undefined
+  const { data: inviter } = useQuery({
+    queryKey: ['referral-preview', ref],
+    queryFn: () => identityApi.referralPreview(ref as string),
+    enabled: Boolean(ref),
+    retry: false,
+  })
   const [values, setValues] = useState<Values>(EMPTY)
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({})
   const [formError, setFormError] = useState<string | null>(null)
@@ -90,6 +100,7 @@ export function SignupPage() {
         date_of_birth: values.date_of_birth,
         accept_terms: true,
         accept_privacy: true,
+        ...(ref ? { ref } : {}),
       })
       setDone(true)
     } catch (err) {
@@ -129,6 +140,12 @@ export function SignupPage() {
       title="Join Good Deeds"
       intro="Celebrate the kindness you see around Bangalore. Do good, share good."
     >
+      {inviter && (
+        <div className="mb-5 rounded-lg bg-brand-50 px-4 py-3 text-sm text-brand-800">
+          <span className="font-semibold">{inviter.display_name}</span> invited you to Good Deeds.
+          Join and do your first verified good deed to put a Verified Deed on their profile.
+        </div>
+      )}
       <form noValidate onSubmit={(e) => void handleSubmit(e)} className="space-y-5">
         {formError && <ErrorAlert>{formError}</ErrorAlert>}
         <TextField
