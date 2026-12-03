@@ -2,7 +2,16 @@
 
 from app.core.db import SessionLocal
 from app.core.jobs import job_app
-from app.modules.deeds import _invites, _retention
+from app.modules.deeds import _invites, _referral, _retention
+
+
+@job_app.periodic(cron="*/15 * * * *", periodic_id="deeds_expire_referrals")
+@job_app.task(name="deeds.expire_referrals", queueing_lock="deeds_expire_referrals")
+async def expire_referrals(timestamp: int) -> int:
+    """Every 15 minutes: expire in-person (QR) referrals the inviter never confirmed (M7B)."""
+    async with SessionLocal() as session, session.begin():
+        return await _referral.expire_awaiting_referrals(session)
+
 
 # --------------------------------------------------- invite expiry (B6)
 

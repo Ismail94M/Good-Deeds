@@ -20,22 +20,28 @@ from app.modules.deeds import (
     _invites,
     _qr_deeds,
     _reads,
+    _referral,
     _scans,
     _self_logs,
     schemas,
 )
-from app.modules.deeds._limits import load_limits
+from app.modules.deeds._limits import load_limits, load_referral
 from app.modules.deeds.schemas import (
+    ConfirmReferralRequest,
     DeedCreate,
     DeedEdit,
     DeedOut,
     InviteDeedCreate,
     InviteOut,
     InvitePreview,
+    PendingInvitation,
+    PendingInvitations,
+    ReferralState,
     ScanCreate,
     ScanDetail,
     ScanOut,
 )
+from app.modules.identity import service as identity
 from app.modules.identity.service import CurrentUser, DeviceId, OnboardedUser
 
 router = APIRouter(tags=["deeds"])
@@ -307,3 +313,54 @@ async def withdraw_deed(
     out = await _edits.withdraw_deed(session, user.id, deed_id, limits=limits)
     await session.commit()
     return out
+
+
+# --------------------------------------------------- M7B invite confirmation
+
+
+@router.get("/me/invitations", response_model=PendingInvitations, tags=["deeds"])
+async def my_invitations(user: CurrentUser, session: Session) -> PendingInvitations:
+    """In-person invites awaiting my confirmation (M7B), newest first, with the recognition
+    options for the confirm sheet."""
+    awaiting = await _referral.awaiting_referrals_for(session, user.id)
+    summaries = await identity.public_summaries(session, [invitee for _, invitee, _ in awaiting])
+    _, config = await load_referral(session)
+    items = [
+        PendingInvitation(
+            referral_id=rid,
+            invitee=schemas.UserRef(
+                handle=s.handle, display_name=s.display_name, avatar=s.avatar_ref
+            ),
+            created_at=created_at,
+        )
+        for rid, invitee, created_at in awaiting
+        if (s := summaries.get(invitee)) is not None
+    ]
+    return PendingInvitations(items=items, recognition_kinds=list(config.recognition_kinds))
+
+
+@router.post("/referrals/{referral_id}/confirm", response_model=ReferralState, tags=["deeds"])
+async def confirm_invitation(
+    referral_id: uuid.UUID, data: ConfirmReferralRequest, user: CurrentUser, session: Session
+) -> ReferralState:
+    """Confirm that I invited this new member (M7B). Optionally attach a recognition note (a note
+    only — never a deed, never points). Atomic + idempotent."""
+    referral = await _referral.confirm_referral(
+        session,
+        referral_id,
+        user.id,
+        recognition_kind=data.recognition_kind,
+        recognition_note=data.recognition_note,
+    )
+    await session.commit()
+    return ReferralState(referral_id=referral.id, status=referral.status.value)
+
+
+@router.post("/referrals/{referral_id}/decline", response_model=ReferralState, tags=["deeds"])
+async def decline_invitation(
+    referral_id: uuid.UUID, user: CurrentUser, session: Session
+) -> ReferralState:
+    """Decline an in-person invite I did not make (M7B). No credit, ever. Atomic + idempotent."""
+    referral = await _referral.decline_referral(session, referral_id, user.id)
+    await session.commit()
+    return ReferralState(referral_id=referral.id, status=referral.status.value)

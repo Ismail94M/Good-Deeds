@@ -9,9 +9,29 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Literal, Self
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 
 from app.modules.deeds.models import DeedStatus, InviteSentVia, InviteStatus, VerificationMethod
+
+
+def _safe_text(value: str) -> str:
+    """Reject text that would blow up later (a NUL byte, or a lone surrogate) — a clean 422."""
+    if "\x00" in value:
+        raise ValueError("must not contain NUL characters")
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise ValueError("must be valid Unicode text") from exc
+    return value
+
 
 # --------------------------------------------------- shared
 
@@ -302,3 +322,37 @@ class DeedEdit(BaseModel):
             if name in self.model_fields_set and getattr(self, name) is None:
                 raise ValueError(f"{name} can't be empty")
         return self
+
+
+# --------------------------------------------------- M7B invite confirmation
+
+
+class ConfirmReferralRequest(BaseModel):
+    """The inviter's confirmation of an in-person invite, with an optional recognition note (a
+    note only — never a deed, never points)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    recognition_kind: Annotated[str, StringConstraints(max_length=40)] | None = None
+    recognition_note: (
+        Annotated[str, StringConstraints(max_length=500), AfterValidator(_safe_text)] | None
+    ) = None
+
+
+class PendingInvitation(BaseModel):
+    """One awaiting in-person referral for the inviter to confirm or decline."""
+
+    referral_id: uuid.UUID
+    invitee: UserRef
+    created_at: datetime
+
+
+class PendingInvitations(BaseModel):
+    items: list[PendingInvitation]
+    # The generic recognition options the confirm sheet offers (from config).
+    recognition_kinds: list[str]
+
+
+class ReferralState(BaseModel):
+    referral_id: uuid.UUID
+    status: str
