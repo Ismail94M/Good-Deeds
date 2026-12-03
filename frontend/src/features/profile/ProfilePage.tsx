@@ -161,6 +161,12 @@ export function ProfilePage() {
         >
           My QR code
         </Link>
+        <Link
+          to="/invite"
+          className={`inline-flex min-h-12 items-center justify-center rounded-lg border border-slate-200 bg-white px-3 font-semibold text-slate-800 hover:bg-slate-50 ${focusRing}`}
+        >
+          Invite a friend
+        </Link>
       </div>
       <ActivitySection />
       <AccountSection
