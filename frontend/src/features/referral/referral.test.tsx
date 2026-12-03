@@ -55,9 +55,7 @@ describe('M7A referral — invite page', () => {
     renderApp('/invite')
 
     expect(await screen.findByRole('heading', { name: 'Invite a friend' })).toBeInTheDocument()
-    expect(
-      await screen.findByText('http://localhost:5173/join?ref=asha'),
-    ).toBeInTheDocument()
+    expect(await screen.findByText('http://localhost:5173/join?ref=asha')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /copy link/i })).toBeInTheDocument()
   })
 })
