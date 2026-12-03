@@ -70,6 +70,7 @@ __all__ = [
     "DeviceCluster",
     "Edge",
     "EdgeMatch",
+    "MonthlyImpact",
     "PairSignals",
     "ReferralAwaitingConfirmation",
     "RegionKind",
@@ -86,6 +87,8 @@ __all__ = [
     "doer_witness_device_clusters",
     "get_deed",
     "get_deeds",
+    "ist_month",
+    "monthly_impact",
     "pair_ordinal",
     "pair_signals",
     "recent_qr_invite_count",
@@ -591,6 +594,16 @@ class AreaAggregate:
     deed_count: int
 
 
+@dataclass(frozen=True)
+class MonthlyImpact:
+    """City-wide totals for one IST month's independently-verified good deeds — aggregate only, no
+    identities, deeds, areas or coordinates (the public impact page)."""
+
+    verified_deeds: int
+    people_helped: int
+    active_areas: int
+
+
 async def area_aggregates(
     session: AsyncSession,
     deed_ids: Iterable[uuid.UUID],
@@ -627,6 +640,38 @@ async def area_aggregates(
         AreaAggregate(area_id=area_id, area_name=name or DEFAULT_AREA_NAME, deed_count=count)
         for area_id, name, count in rows
     ]
+
+
+async def monthly_impact(
+    session: AsyncSession, *, since: datetime, until: datetime
+) -> MonthlyImpact:
+    """City-wide totals for the independently-verified good deeds verified in ``[since, until)``,
+    for the public Bangalore impact page. Counts only deeds that are ``verified`` and
+    ``counts_for_points`` (so reporter ≠ doer, witnessed by someone else) and excludes referral
+    credits (``verification_method = referral``), which are a growth credit, not a deed done in the
+    city. Pending, unverified, rejected, removed and withdrawn deeds are excluded by the status
+    filter. Returns aggregate totals only — never an identity, a deed, an area or a coordinate.
+
+    ``people_helped`` sums the self-reported ``beneficiaries_count``, counting an unspecified count
+    as one (every good deed helped at least one person); it is the number of beneficiaries reached,
+    not deduplicated unique people (the data cannot identify a person across deeds)."""
+    stmt = select(
+        func.count(),
+        func.coalesce(func.sum(func.coalesce(Deed.beneficiaries_count, 1)), 0),
+        func.count(func.distinct(Deed.area_id)),
+    ).where(
+        Deed.status == DeedStatus.VERIFIED,
+        Deed.counts_for_points.is_(True),
+        Deed.verification_method != VerificationMethod.REFERRAL,
+        Deed.verified_at >= since,
+        Deed.verified_at < until,
+    )
+    deeds_count, people, areas = (await session.execute(stmt)).one()
+    return MonthlyImpact(
+        verified_deeds=int(deeds_count),
+        people_helped=int(people),
+        active_areas=int(areas),
+    )
 
 
 async def category_counts(

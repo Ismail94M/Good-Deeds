@@ -171,6 +171,8 @@ export const routes: RouteObject[] = [
       { path: '/d/:id', element: <PublicDeedPage /> },
       { path: '/u/:handle', element: <PublicProfilePage /> },
       { path: '/community-guidelines', element: <CommunityGuidelinesPage /> },
+      // SEO (docs/SEO-DESIGN.md §2): the canonical public guidelines URL reuses the same page.
+      { path: '/guidelines', element: <CommunityGuidelinesPage /> },
       { path: '/photo-guidelines', element: <PhotoGuidelinesPage /> },
       { path: '/terms', element: <TermsPage /> },
       { path: '/privacy', element: <PrivacyPage /> },

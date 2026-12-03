@@ -1,3 +1,4 @@
+import { Seo } from '../../components/Seo'
 import { Page } from '../../components/ui'
 
 const RULES = [
@@ -33,6 +34,12 @@ export function CommunityGuidelinesPage() {
       title="Community guidelines"
       intro="Good Deeds is a place to recognise kindness. These guidelines keep it that way."
     >
+      <Seo
+        title="Community Guidelines | Good Deeds"
+        description="The community guidelines that keep Good Deeds a place to recognise kindness: be kind, no harassment or hate, keep personal details private, no spam, and tell the truth."
+        canonicalPath="/guidelines"
+        robots="index, follow"
+      />
       <p
         role="note"
         className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-900"

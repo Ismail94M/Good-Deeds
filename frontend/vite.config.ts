@@ -22,6 +22,11 @@ export default defineConfig({
       // M6C D128: the API serves the public share page `/s/{code}` and `/s/{code}/card.png`
       // (no rewrite). A regex key, so `/settings`, `/scan/...` and other app routes stay here.
       '^/s/': { target: apiTarget, changeOrigin: true, xfwd: true },
+      // SEO (docs/SEO-DESIGN.md): the API server-renders the public impact page, and serves
+      // robots.txt and sitemap.xml at the root (reached through the web origin like `/s/`).
+      '^/impact/': { target: apiTarget, changeOrigin: true, xfwd: true },
+      '/robots.txt': { target: apiTarget, changeOrigin: true, xfwd: true },
+      '/sitemap.xml': { target: apiTarget, changeOrigin: true, xfwd: true },
     },
   },
   test: {

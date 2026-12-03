@@ -26,6 +26,7 @@ MODULES: list[str] = [
     "notifications",  # M6A: in-app notifications, preferences, mutes, network fan-out
     "showcase",  # M6C: achievement share cards, the public /s/{code} page, LinkedIn sharing
     "geo",  # M6d: anonymous geographic map of verified deeds, stats and area-wise rankings
+    "seo",  # SEO: public Bangalore impact page, sitemap.xml and robots.txt (root_router)
 ]
 
 _OPTIONAL_PARTS = ("models", "handlers", "jobs")
