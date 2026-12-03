@@ -18,7 +18,12 @@ describe('index.html link preview tags', () => {
     expect(existsSync(resolve(root, 'public/og-logo.png'))).toBe(true)
   })
 
-  it('has no robots tag in the shared HTML (the share page adds noindex itself)', () => {
-    expect(doc.head.querySelector('meta[name="robots"]')).toBeNull()
+  it('defaults to noindex, follow so private routes stay out of the index (SEO-DESIGN §4)', () => {
+    // The SEO feature makes index.html default to noindex; only the public pages opt into
+    // index,follow (via <Seo>) or are server-rendered (/impact/bangalore). The share page
+    // /s/{code} still sets its own robots server-side.
+    expect(doc.head.querySelector('meta[name="robots"]')?.getAttribute('content')).toBe(
+      'noindex, follow',
+    )
   })
 })
