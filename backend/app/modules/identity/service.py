@@ -47,6 +47,7 @@ from app.modules.identity._limits import load_limits
 from app.modules.identity._oauth import OAuthIdentity
 from app.modules.identity.events import (
     EmailVerificationRequested,
+    MemberReferred,
     PasswordChanged,
     PhoneVerified,
     SignupAttemptedForExistingEmail,
@@ -75,6 +76,8 @@ from app.modules.identity.schemas import (
     ProfileUpdate,
     PublicProfile,
     QrCodeResponse,
+    ReferralLink,
+    ReferralPreview,
     SignupRequest,
     UserSummary,
 )
@@ -84,11 +87,15 @@ __all__ = [
     "EmailRecipient",
     # Re-exported for subscribers (M6A §3.1 + M6B email): events other modules handle.
     "EmailVerificationRequested",
+    "MemberReferred",
     "PasswordChanged",
     "SignupAttemptedForExistingEmail",
     "UserAnonymised",
     # Names, handles and picture references (``public_summaries``).
     "UserSummary",
+    # M7A referral capture.
+    "referral_link",
+    "referral_preview",
 ]
 
 MIN_AGE_YEARS = 18
@@ -396,6 +403,7 @@ async def register_with_password(session: AsyncSession, data: SignupRequest) -> 
     emit(session, UserRegistered(user_id=user.id, method="password"))
     # M6B: password sign-ups start unverified; send a verification email (OAuth is verified).
     emit(session, EmailVerificationRequested(user_id=user.id))
+    await _capture_referral(session, user.id, data.ref)
     await session.flush()
     return user
 
@@ -410,7 +418,9 @@ async def authenticate_password(session: AsyncSession, email: str, password: str
     return user
 
 
-async def login_with_oauth(session: AsyncSession, identity: OAuthIdentity) -> User:
+async def login_with_oauth(
+    session: AsyncSession, identity: OAuthIdentity, ref: str | None = None
+) -> User:
     account = await session.scalar(
         select(OAuthAccount).where(
             OAuthAccount.provider == identity.provider, OAuthAccount.subject == identity.subject
@@ -451,8 +461,49 @@ async def login_with_oauth(session: AsyncSession, identity: OAuthIdentity) -> Us
     )
     await _ensure_doer_code(session, user)
     emit(session, UserRegistered(user_id=user.id, method=identity.provider))
+    await _capture_referral(session, user.id, ref)
     await session.flush()
     return user
+
+
+async def _resolve_referrer(session: AsyncSession, ref: str | None) -> uuid.UUID | None:
+    """The active, non-system account whose handle is ``ref`` (M7A), or None. Unknown/blank/system
+    handles return None so a bad ref is simply ignored."""
+    if not ref or not ref.strip():
+        return None
+    return await session.scalar(
+        select(User.id).where(
+            User.handle == ref.strip().lower(),
+            User.status == UserStatus.ACTIVE,
+            User.is_system.is_(False),
+        )
+    )
+
+
+async def _capture_referral(session: AsyncSession, invitee_id: uuid.UUID, ref: str | None) -> None:
+    """Record that ``invitee`` joined via ``ref`` (M7A): emit ``MemberReferred`` so deeds stores the
+    link. Self-referral (ref resolves to the invitee) and unknown refs are ignored."""
+    inviter_id = await _resolve_referrer(session, ref)
+    if inviter_id is None or inviter_id == invitee_id:
+        return
+    emit(session, MemberReferred(inviter_user_id=inviter_id, invitee_user_id=invitee_id))
+
+
+def referral_link(user: User) -> ReferralLink:
+    """My shareable invite (M7A): code is my handle, URL opens sign-up pre-filled with it."""
+    base = get_settings().web_base_url.rstrip("/")
+    return ReferralLink(code=user.handle, url=f"{base}/join?ref={user.handle}")
+
+
+async def referral_preview(session: AsyncSession, ref: str | None) -> ReferralPreview | None:
+    """Who invited you (M7A): the inviter's public name for the join screen, or None if the ref is
+    unknown/invalid."""
+    inviter_id = await _resolve_referrer(session, ref)
+    if inviter_id is None:
+        return None
+    user = await session.get(User, inviter_id)
+    assert user is not None
+    return ReferralPreview(handle=user.handle, display_name=user.display_name)
 
 
 def _ensure_active(user: User) -> None:

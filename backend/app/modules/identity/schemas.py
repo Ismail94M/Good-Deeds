@@ -72,11 +72,21 @@ class AgeAndConsent(BaseModel):
     accept_privacy: Literal[True] = Field(description="Must be true")
 
 
+# M7A: an inviter's handle passed at sign-up (/join?ref=<handle>). Permissive on purpose — an
+# unknown or malformed ref is ignored, never a sign-up error (the response stays neutral).
+Ref = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, max_length=30),
+    AfterValidator(_safe_text),
+]
+
+
 class SignupRequest(AgeAndConsent):
     email: SafeEmail
     password: Password
     display_name: DisplayName
     handle: Handle
+    ref: Ref | None = None
 
 
 class LoginRequest(BaseModel):
@@ -88,6 +98,22 @@ class LoginRequest(BaseModel):
 
 class OAuthLoginRequest(BaseModel):
     token: Annotated[str, StringConstraints(min_length=10, max_length=8192)]
+    # M7A: an inviter's handle when a new account is created from this sign-in.
+    ref: Ref | None = None
+
+
+class ReferralLink(BaseModel):
+    """My shareable invite (M7A): the code is my handle; the URL opens sign-up pre-filled."""
+
+    code: str
+    url: str
+
+
+class ReferralPreview(BaseModel):
+    """Who invited you (M7A): the inviter's public name only, for the join screen."""
+
+    handle: str
+    display_name: str
 
 
 class TokenResponse(BaseModel):

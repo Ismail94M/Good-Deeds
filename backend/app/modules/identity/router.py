@@ -33,6 +33,8 @@ from app.modules.identity.schemas import (
     ProfileUpdate,
     PublicProfile,
     QrCodeResponse,
+    ReferralLink,
+    ReferralPreview,
     SignupRequest,
     SignupResponse,
     TokenResponse,
@@ -152,7 +154,7 @@ async def oauth_login(
         raise Unauthorized(
             "We couldn't sign you in with that account. Please try again.", code="oauth_failed"
         ) from exc
-    user = await service.login_with_oauth(session, identity)
+    user = await service.login_with_oauth(session, identity, ref=data.ref)
     return await _start_session(session, response, user, device_id)
 
 
@@ -295,6 +297,21 @@ async def get_me(user: CurrentUser, session: Session) -> Me:
     result = await service.me(session, user)
     await session.commit()
     return result
+
+
+@router.get("/users/me/referral", response_model=ReferralLink, tags=["users"])
+async def my_referral(user: CurrentUser) -> ReferralLink:
+    """My shareable invite link/QR (M7A). The code is my handle."""
+    return service.referral_link(user)
+
+
+@router.get("/referrals/preview", response_model=ReferralPreview, tags=["users"])
+async def referral_preview(ref: str, session: Session) -> ReferralPreview:
+    """Who invited you (M7A): public, for the join screen. 404 for an unknown ref."""
+    preview = await service.referral_preview(session, ref)
+    if preview is None:
+        raise NotFound("No such invite.", code="referral_not_found")
+    return preview
 
 
 @router.patch("/users/me", response_model=Me, tags=["users"])
