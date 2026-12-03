@@ -102,6 +102,8 @@ class NotificationKind(StrEnum):
     AVATAR_REMOVED = "avatar_removed"
     PASSWORD_CHANGED = "password_changed"
     REVIEW_UPDATE = "review_update"
+    # M7B: "someone joined through your QR — confirm?" (links to the confirm sheet).
+    INVITE_CONFIRM = "invite_confirm"
 
 
 # The category of each kind (§4.1); also the ``ck_notifications_kind_category`` CHECK.
@@ -122,6 +124,7 @@ KIND_CATEGORY: dict[NotificationKind, NotificationCategory] = {
     NotificationKind.AVATAR_REMOVED: NotificationCategory.ACCOUNT,
     NotificationKind.PASSWORD_CHANGED: NotificationCategory.ACCOUNT,
     NotificationKind.REVIEW_UPDATE: NotificationCategory.REVIEWS,
+    NotificationKind.INVITE_CONFIRM: NotificationCategory.ABOUT_YOU,
 }
 
 # Kinds folded into one unread row per group (D108): per deed (like, comment, reply) or per day

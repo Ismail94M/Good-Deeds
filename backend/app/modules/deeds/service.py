@@ -37,6 +37,7 @@ from app.modules.deeds.events import (
     DeedRejected,
     DeedVerified,
     DeedWithdrawn,
+    ReferralAwaitingConfirmation,
 )
 from app.modules.deeds.models import (
     Area,
@@ -64,6 +65,7 @@ __all__ = [
     "DeedVerified",
     "DeedView",
     "DeedWithdrawn",
+    "ReferralAwaitingConfirmation",
     # Fraud reads and the fraud rejection (docs/M5-DESIGN.md §3.1, D89)
     "DeviceCluster",
     "Edge",

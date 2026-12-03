@@ -16,6 +16,7 @@ LinkKind = Literal[
     "guidelines",
     "connections",
     "settings",
+    "invitations",
 ]
 
 
