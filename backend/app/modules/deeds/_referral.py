@@ -261,6 +261,23 @@ async def awaiting_referrals_for(
     return [(r.id, r.invitee_user_id, r.created_at) for r in rows]
 
 
+async def recent_qr_invite_count(
+    session: AsyncSession, inviter_id: uuid.UUID, since: datetime
+) -> int:
+    """M7B: how many in-person (QR) referrals this inviter created since ``since`` — the signal for
+    the invite-anomaly fraud detector. Counts QR referrals in any confirmation state."""
+    count = await session.scalar(
+        select(func.count())
+        .select_from(Referral)
+        .where(
+            Referral.inviter_user_id == inviter_id,
+            Referral.source == ReferralSource.QR,
+            Referral.created_at >= since,
+        )
+    )
+    return int(count or 0)
+
+
 async def _within_prize_cap(
     session: AsyncSession, inviter_id: uuid.UUID, config: ReferralConfig, now: datetime
 ) -> bool:

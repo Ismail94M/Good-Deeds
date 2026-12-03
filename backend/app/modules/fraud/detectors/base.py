@@ -46,8 +46,8 @@ class Finding:
     def __post_init__(self) -> None:
         if not self.subject_ids:
             raise ValueError("a finding needs at least one subject")
-        if not self.deed_ids:
-            raise ValueError("a finding needs at least one deed")
+        # Most findings cite deeds as evidence; a subject-only finding is allowed (M7B
+        # ``invite_anomaly`` is about registrations, not deeds).
         for key, value in self.signal.items():
             if not isinstance(value, int | float | str | bool):
                 raise ValueError(f"signal {key!r} must be a number or a code")

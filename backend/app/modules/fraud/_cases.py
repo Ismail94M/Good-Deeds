@@ -240,7 +240,10 @@ async def raise_flag(
         else await _already_decided(session, case_type, key, finding.deed_ids)
     )
     deed_ids = set(finding.deed_ids) - decided
-    if not deed_ids:
+    # A subject-only finding (no deeds cited, e.g. the M7B invite anomaly, which is about
+    # registrations) still opens a case; a finding that cited deeds but all are already decided in a
+    # resolved case raises nothing.
+    if finding.deed_ids and not deed_ids:
         return None
 
     case = await _live_case(session, case_type, key)
@@ -263,14 +266,16 @@ async def raise_flag(
             )
         )
 
-    added = set(
-        await session.scalars(
-            insert(FlagCaseDeed)
-            .values([{"case_id": case_id, "deed_id": d} for d in sorted(deed_ids)])
-            .on_conflict_do_nothing()
-            .returning(FlagCaseDeed.deed_id)
+    added: set[uuid.UUID] = set()
+    if deed_ids:
+        added = set(
+            await session.scalars(
+                insert(FlagCaseDeed)
+                .values([{"case_id": case_id, "deed_id": d} for d in sorted(deed_ids)])
+                .on_conflict_do_nothing()
+                .returning(FlagCaseDeed.deed_id)
+            )
         )
-    )
 
     if added and config.holds_on_open(case_type):
         # All false (PO principle 1, D80, Q73); kept so a PO-approved type can hold on open.

@@ -124,12 +124,17 @@ class SharedDeviceRules(_Frozen):
 
 
 class InviteAnomalyRules(_Frozen):
-    """Typed now for the deferred invite-anomaly detector (D87, §4.5); nothing reads them in M5."""
+    """Deed-invite-accept fields (D87, §4.5; still unread) plus the M7B in-person-QR fields read by
+    the ``flag_invite_anomaly`` handler: an inviter who creates more than ``qr_max_per_inviter`` QR
+    join-referrals within ``qr_window_hours`` opens an admin-review case."""
 
     shared_device_accepts_per_pair_month: int = Field(ge=1)
     new_account_hours: int = Field(ge=1)
     new_account_accepts_per_reporter_30d: int = Field(ge=1)
     accept_within_minutes: int = Field(ge=1)
+    # M7B in-person QR invite burst.
+    qr_window_hours: int = Field(ge=1)
+    qr_max_per_inviter: int = Field(ge=1)
 
 
 class OverrideSecondAdmin(_Frozen):

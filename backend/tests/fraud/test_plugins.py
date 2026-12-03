@@ -115,8 +115,11 @@ def test_findings_carry_numbers_and_codes_only() -> None:
         Finding(FlagCaseType.RING, frozenset({user}), frozenset({deed_id}), {"x": "y" * 41})
     with pytest.raises(ValueError, match="subject"):
         Finding(FlagCaseType.RING, frozenset(), frozenset({deed_id}))
-    with pytest.raises(ValueError, match="deed"):
-        Finding(FlagCaseType.RING, frozenset({user}), frozenset())
+    # M7B: a subject-only finding (no deeds) is allowed — the invite anomaly is about registrations.
+    assert (
+        Finding(FlagCaseType.INVITE_ANOMALY, frozenset({user}), frozenset()).deed_ids
+        == frozenset()
+    )
 
 
 def test_registry_names_are_unique_and_valid() -> None:

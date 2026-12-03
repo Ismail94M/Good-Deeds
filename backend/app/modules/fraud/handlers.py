@@ -16,12 +16,16 @@ notice the person can appeal (D100); one per (override, person), so a retry adds
 row, so the notice says whether points came back (review N1).
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.events import subscribe
-from app.modules.deeds.service import DeedVerified
+from app.modules.deeds.service import (
+    DeedVerified,
+    ReferralAwaitingConfirmation,
+    recent_qr_invite_count,
+)
 from app.modules.fraud._cases import raise_flag
 from app.modules.fraud._detect import run_on_event
 from app.modules.fraud._limits import load_fraud
@@ -39,6 +43,32 @@ from app.modules.scoring.service import (
 @subscribe(DeedVerified)
 async def check_verified_deed(session: AsyncSession, event: DeedVerified) -> None:
     await run_on_event(session, event)
+
+
+@subscribe(ReferralAwaitingConfirmation)
+async def flag_invite_anomaly(session: AsyncSession, event: ReferralAwaitingConfirmation) -> None:
+    """M7B (D-M7B-4): open an admin-review case when an inviter creates an abnormal burst of
+    in-person QR join-referrals. Changes nothing automatically (PO principle 1); idempotent —
+    joins one open case per inviter."""
+    version, config = await load_fraud(session)
+    if not config.enabled("invite_anomaly"):
+        return
+    rules = config.invite_anomaly
+    since = datetime.now(UTC) - timedelta(hours=rules.qr_window_hours)
+    count = await recent_qr_invite_count(session, event.inviter_user_id, since)
+    if count <= rules.qr_max_per_inviter:
+        return
+    await raise_flag(
+        session,
+        Finding(
+            case_type=FlagCaseType.INVITE_ANOMALY,
+            subject_ids=frozenset({event.inviter_user_id}),
+            deed_ids=frozenset(),
+            signal={"qr_invites": count, "window_hours": rules.qr_window_hours},
+        ),
+        config,
+        config_version=version,
+    )
 
 
 async def _raise(session: AsyncSession, finding: Finding) -> None:

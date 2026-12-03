@@ -29,6 +29,7 @@ from app.modules.deeds._fraud_reads import (
     verified_edges,
 )
 from app.modules.deeds._limits import load_limits
+from app.modules.deeds._referral import recent_qr_invite_count
 from app.modules.deeds._reject import FRAUD_CONFIRMED_REASON, reject_for_fraud
 from app.modules.deeds.events import (
     DeedCountsForPointsChanged,
@@ -65,12 +66,12 @@ __all__ = [
     "DeedVerified",
     "DeedView",
     "DeedWithdrawn",
-    "ReferralAwaitingConfirmation",
     # Fraud reads and the fraud rejection (docs/M5-DESIGN.md §3.1, D89)
     "DeviceCluster",
     "Edge",
     "EdgeMatch",
     "PairSignals",
+    "ReferralAwaitingConfirmation",
     "RegionKind",
     "RegionView",
     "SameActGroupView",
@@ -87,6 +88,7 @@ __all__ = [
     "get_deeds",
     "pair_ordinal",
     "pair_signals",
+    "recent_qr_invite_count",
     "region_ancestor_map",
     "region_ancestors",
     "region_by_code",
