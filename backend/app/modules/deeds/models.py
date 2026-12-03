@@ -93,12 +93,26 @@ class VerificationMethod(StrEnum):
 
 
 class ReferralStatus(StrEnum):
-    """Lifecycle of one inviter→invitee referral (M7A). ``credited`` once the invitee's first
-    independent deed earns the inviter their Verified Deed; back to ``pending`` if that deed is
-    later invalidated, so a genuine later deed can re-credit (O3)."""
+    """Confirmation lifecycle of one inviter→invitee referral (M7A link + M7B QR).
 
-    PENDING = "pending"
-    CREDITED = "credited"
+    A shareable-link referral (M7A) is created ``confirmed`` directly. An in-person QR referral
+    (M7B) is created ``awaiting_confirmation`` and the inviter confirms or declines; it expires if
+    neither happens within the window. Credit (the inviter's Verified Deed) is tracked separately by
+    ``credit_deed_id`` and only awarded while ``confirmed`` — joining never grants points by itself.
+    ``declined``/``expired`` are terminal.
+    """
+
+    AWAITING_CONFIRMATION = "awaiting_confirmation"
+    CONFIRMED = "confirmed"
+    DECLINED = "declined"
+    EXPIRED = "expired"
+
+
+class ReferralSource(StrEnum):
+    """How the referral was captured: a shared link (M7A) or an in-person QR scan (M7B)."""
+
+    LINK = "link"
+    QR = "qr"
 
 
 class InviteSentVia(StrEnum):
@@ -469,31 +483,58 @@ class Invite(Base):
 
 
 class Referral(Base):
-    """One member's referral of another (M7A, docs/M7A-DESIGN.md).
+    """One member's referral of another (M7A link, M7B in-person QR; docs/M7A-DESIGN.md,
+    docs/M7B-DESIGN.md).
 
-    Captured when the invitee signs up with the inviter's handle as ``ref``. The inviter earns one
-    Verified Deed when the invitee completes their first independently-verified deed, at most once
-    per invitee. If that qualifying deed is later invalidated the credit reverses and the referral
-    returns to ``pending`` so a genuine later deed can re-credit (O3).
+    A link referral is created ``confirmed``; a QR referral is created ``awaiting_confirmation`` and
+    the inviter confirms (optionally leaving a recognition note), declines, or lets it expire. The
+    inviter earns one Verified Deed when the invitee completes their first independently-verified
+    deed — but only while ``confirmed`` — at most once per invitee (tracked by ``credit_deed_id``,
+    independent of the confirmation ``status``, D-M7B-5). Only one *active*
+    (awaiting/confirmed) referral may exist per invitee; a declined/expired one can be replaced if
+    the person is invited again.
     """
 
     __tablename__ = "referrals"
     __table_args__ = (
         CheckConstraint("inviter_user_id <> invitee_user_id", name="not_self"),
+        # Credit is tracked by the deed id + its time together, independent of confirmation status.
         CheckConstraint(
-            "(status = 'credited') = (credit_deed_id IS NOT NULL)", name="credited_has_deed"
+            "(credit_deed_id IS NULL) = (credited_at IS NULL)", name="credit_consistent"
+        ),
+        # One active referral per invitee; declined/expired free the invitee for a re-invite (O3).
+        Index(
+            "uq_referrals_active_invitee",
+            "invitee_user_id",
+            unique=True,
+            postgresql_where=text("status IN ('awaiting_confirmation', 'confirmed')"),
         ),
         Index("ix_referrals_inviter_user_id", "inviter_user_id"),
         Index("ix_referrals_qualifying_deed_id", "qualifying_deed_id"),
+        # The expiry sweep over awaiting referrals.
+        Index(
+            "ix_referrals_awaiting_expires_at",
+            "expires_at",
+            postgresql_where=text("status = 'awaiting_confirmation'"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     inviter_user_id: Mapped[uuid.UUID] = mapped_column(_users_fk())
-    # One referral per invitee: each invited person can generate credit only once at a time.
-    invitee_user_id: Mapped[uuid.UUID] = mapped_column(_users_fk(), unique=True)
-    status: Mapped[ReferralStatus] = mapped_column(
-        _enum(ReferralStatus, "referral_status"), default=ReferralStatus.PENDING
+    invitee_user_id: Mapped[uuid.UUID] = mapped_column(_users_fk())
+    source: Mapped[ReferralSource] = mapped_column(
+        _enum(ReferralSource, "referral_source"), default=ReferralSource.LINK
     )
+    status: Mapped[ReferralStatus] = mapped_column(
+        _enum(ReferralStatus, "referral_status", length=30), default=ReferralStatus.CONFIRMED
+    )
+    # M7B: when an awaiting QR referral expires if the inviter never confirms (null for link).
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    declined_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # M7B recognition note (optional): a generic dropdown value and/or free text. Never a deed.
+    recognition_kind: Mapped[str | None] = mapped_column(String(40))
+    recognition_note: Mapped[str | None] = mapped_column(String(500))
     # The invitee's first independently-verified deed that earned the credit (null until credited).
     qualifying_deed_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("deeds.id", ondelete="RESTRICT")

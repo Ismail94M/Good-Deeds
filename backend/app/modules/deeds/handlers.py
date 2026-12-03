@@ -23,6 +23,7 @@ from app.modules.deeds._referral import (
 )
 from app.modules.deeds._reject import reject_for_fraud
 from app.modules.deeds.events import DeedRejected, DeedVerified, DeedWithdrawn
+from app.modules.deeds.models import ReferralSource
 from app.modules.fraud.service import FlagDecisionFinal
 from app.modules.identity.service import MemberReferred
 
@@ -35,7 +36,9 @@ async def reject_fraud_deeds(session: AsyncSession, event: FlagDecisionFinal) ->
 
 @subscribe(MemberReferred)
 async def record_referral(session: AsyncSession, event: MemberReferred) -> None:
-    await store_referral(session, event.inviter_user_id, event.invitee_user_id)
+    await store_referral(
+        session, event.inviter_user_id, event.invitee_user_id, ReferralSource(event.source)
+    )
 
 
 @subscribe(DeedVerified)

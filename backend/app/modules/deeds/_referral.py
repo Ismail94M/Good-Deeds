@@ -15,25 +15,30 @@ inviter and invitee share a device; and a monthly cap can keep excess credits ou
 """
 
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.errors import Conflict, NotFound
 from app.core.events import emit
 from app.modules.deeds._common import ist_day, ist_month, utcnow
 from app.modules.deeds._limits import ReferralConfig, load_limits, load_referral
-from app.modules.deeds.events import DeedVerified, DeedWithdrawn
+from app.modules.deeds.events import DeedVerified, DeedWithdrawn, ReferralAwaitingConfirmation
 from app.modules.deeds.models import (
     Deed,
     DeedStatus,
     Referral,
+    ReferralSource,
     ReferralStatus,
     SameActGroup,
     VerificationMethod,
 )
 from app.modules.identity import service as identity
+
+_ACTIVE = (ReferralStatus.AWAITING_CONFIRMATION, ReferralStatus.CONFIRMED)
+_ACTIVE_SQL = "status IN ('awaiting_confirmation', 'confirmed')"
 
 REFERRAL_DESCRIPTION = (
     "Invited a new member to Good Deeds, who joined the community and completed their first "
@@ -42,19 +47,48 @@ REFERRAL_DESCRIPTION = (
 
 
 async def store_referral(
-    session: AsyncSession, inviter_id: uuid.UUID, invitee_id: uuid.UUID
+    session: AsyncSession,
+    inviter_id: uuid.UUID,
+    invitee_id: uuid.UUID,
+    source: ReferralSource = ReferralSource.LINK,
 ) -> None:
-    """Record a pending inviter→invitee referral (from ``MemberReferred``). Idempotent on the
-    invitee (one referral per invited person)."""
-    await session.execute(
+    """Record an inviter→invitee referral from ``MemberReferred``. A link referral (M7A) is active
+    (``confirmed``) at once; a QR referral (M7B) is ``awaiting_confirmation`` with a 7-day expiry
+    and prompts the inviter. Idempotent: at most one *active* referral per invitee (a
+    declined/expired one can be replaced)."""
+    now = utcnow()
+    if source == ReferralSource.QR:
+        _, config = await load_referral(session)
+        status = ReferralStatus.AWAITING_CONFIRMATION
+        expires_at = now + timedelta(days=config.confirm_expiry_days)
+        confirmed_at = None
+    else:
+        status = ReferralStatus.CONFIRMED
+        expires_at = None
+        confirmed_at = now
+    result = await session.execute(
         pg_insert(Referral)
         .values(
             inviter_user_id=inviter_id,
             invitee_user_id=invitee_id,
-            status=ReferralStatus.PENDING,
+            source=source,
+            status=status,
+            expires_at=expires_at,
+            confirmed_at=confirmed_at,
         )
-        .on_conflict_do_nothing(index_elements=["invitee_user_id"])
+        .on_conflict_do_nothing(index_elements=["invitee_user_id"], index_where=text(_ACTIVE_SQL))
+        .returning(Referral.id)
     )
+    referral_id = result.scalar_one_or_none()
+    if referral_id is not None and source == ReferralSource.QR:
+        emit(
+            session,
+            ReferralAwaitingConfirmation(
+                referral_id=referral_id,
+                inviter_user_id=inviter_id,
+                invitee_user_id=invitee_id,
+            ),
+        )
 
 
 async def credit_for_first_deed(session: AsyncSession, deed_id: uuid.UUID) -> None:
@@ -70,11 +104,14 @@ async def credit_for_first_deed(session: AsyncSession, deed_id: uuid.UUID) -> No
     if invitee_id is None:
         return
 
+    # Credit only a CONFIRMED referral (M7B: QR referrals must be inviter-confirmed first; link
+    # referrals are confirmed on creation) that has not already been credited.
     referral = await session.scalar(
         select(Referral)
         .where(
             Referral.invitee_user_id == invitee_id,
-            Referral.status == ReferralStatus.PENDING,
+            Referral.status == ReferralStatus.CONFIRMED,
+            Referral.credit_deed_id.is_(None),
         )
         .with_for_update()
     )
@@ -101,7 +138,7 @@ async def credit_for_first_deed(session: AsyncSession, deed_id: uuid.UUID) -> No
     now = utcnow()
     prize_rank = await _within_prize_cap(session, inviter_id, config, now)
     credit = await _create_credit_deed(session, inviter_id, prize_rank=prize_rank, now=now)
-    referral.status = ReferralStatus.CREDITED
+    # Credit is tracked by the deed id, independent of the confirmation status (stays CONFIRMED).
     referral.qualifying_deed_id = deed_id
     referral.credit_deed_id = credit.id
     referral.credited_at = now
@@ -115,7 +152,7 @@ async def reverse_for_invalidated_deed(session: AsyncSession, deed_id: uuid.UUID
         select(Referral)
         .where(
             Referral.qualifying_deed_id == deed_id,
-            Referral.status == ReferralStatus.CREDITED,
+            Referral.credit_deed_id.is_not(None),
         )
         .with_for_update()
     )
@@ -136,11 +173,92 @@ async def reverse_for_invalidated_deed(session: AsyncSession, deed_id: uuid.UUID
                 same_act_group_id=credit.same_act_group_id,
             ),
         )
-    referral.status = ReferralStatus.PENDING
+    # Clear the credit; the referral stays CONFIRMED so a genuine later deed can re-credit (O3).
     referral.qualifying_deed_id = None
     referral.credit_deed_id = None
     referral.credited_at = None
     await session.flush()
+
+
+async def confirm_referral(
+    session: AsyncSession,
+    referral_id: uuid.UUID,
+    inviter_id: uuid.UUID,
+    *,
+    recognition_kind: str | None = None,
+    recognition_note: str | None = None,
+) -> Referral:
+    """M7B: the inviter confirms an awaiting QR referral, optionally leaving a recognition note (a
+    note only — never a deed). Atomic + idempotent: a second confirm is a no-op; a
+    declined/expired referral cannot be confirmed."""
+    referral = await session.scalar(
+        select(Referral).where(Referral.id == referral_id).with_for_update()
+    )
+    if referral is None or referral.inviter_user_id != inviter_id:
+        raise NotFound("No such invitation.", code="referral_not_found")
+    if referral.status == ReferralStatus.CONFIRMED:
+        return referral  # idempotent
+    if referral.status != ReferralStatus.AWAITING_CONFIRMATION:
+        raise Conflict("This invitation can no longer be confirmed.", code="referral_not_awaiting")
+    _, config = await load_referral(session)
+    # A recognition note never creates or verifies a deed and awards no points (D-M7B-5).
+    kind = recognition_kind if recognition_kind in config.recognition_kinds else None
+    referral.status = ReferralStatus.CONFIRMED
+    referral.confirmed_at = utcnow()
+    referral.recognition_kind = kind
+    referral.recognition_note = (recognition_note or "").strip() or None
+    await session.flush()
+    return referral
+
+
+async def decline_referral(
+    session: AsyncSession, referral_id: uuid.UUID, inviter_id: uuid.UUID
+) -> Referral:
+    """M7B: the inviter declines an awaiting QR referral — no credit, ever. Atomic + idempotent."""
+    referral = await session.scalar(
+        select(Referral).where(Referral.id == referral_id).with_for_update()
+    )
+    if referral is None or referral.inviter_user_id != inviter_id:
+        raise NotFound("No such invitation.", code="referral_not_found")
+    if referral.status == ReferralStatus.DECLINED:
+        return referral  # idempotent
+    if referral.status != ReferralStatus.AWAITING_CONFIRMATION:
+        raise Conflict("This invitation can no longer be declined.", code="referral_not_awaiting")
+    referral.status = ReferralStatus.DECLINED
+    referral.declined_at = utcnow()
+    await session.flush()
+    return referral
+
+
+async def expire_awaiting_referrals(session: AsyncSession, now: datetime | None = None) -> int:
+    """M7B job: expire awaiting QR referrals past their window (no credit). Returns the count."""
+    now = now or utcnow()
+    result = await session.execute(
+        update(Referral)
+        .where(
+            Referral.status == ReferralStatus.AWAITING_CONFIRMATION,
+            Referral.expires_at.is_not(None),
+            Referral.expires_at < now,
+        )
+        .values(status=ReferralStatus.EXPIRED)
+    )
+    return int(getattr(result, "rowcount", 0) or 0)
+
+
+async def awaiting_referrals_for(
+    session: AsyncSession, inviter_id: uuid.UUID
+) -> list[tuple[uuid.UUID, uuid.UUID, datetime]]:
+    """M7B: the inviter's awaiting QR referrals (referral_id, invitee_id, created_at), newest
+    first — for the 'pending invitations' surface. Identity-free; the caller resolves names."""
+    rows = await session.execute(
+        select(Referral.id, Referral.invitee_user_id, Referral.created_at)
+        .where(
+            Referral.inviter_user_id == inviter_id,
+            Referral.status == ReferralStatus.AWAITING_CONFIRMATION,
+        )
+        .order_by(Referral.created_at.desc())
+    )
+    return [(r.id, r.invitee_user_id, r.created_at) for r in rows]
 
 
 async def _within_prize_cap(
@@ -156,7 +274,7 @@ async def _within_prize_cap(
         .select_from(Referral)
         .where(
             Referral.inviter_user_id == inviter_id,
-            Referral.status == ReferralStatus.CREDITED,
+            Referral.credit_deed_id.is_not(None),
             Referral.credited_at >= start,
             Referral.credited_at < end,
         )

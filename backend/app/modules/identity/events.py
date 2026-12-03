@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from app.core.events import DomainEvent
 
@@ -11,13 +12,15 @@ class UserRegistered(DomainEvent):
 
 
 class MemberReferred(DomainEvent):
-    """A new member signed up with another member's handle as ``ref`` (M7A). The inviter earns a
-    Verified Deed later, when this invitee completes their first independently-verified deed; deeds
-    records the inviter→invitee link. No PII — ids only."""
+    """A new member signed up via another member's invite — a shared handle link (``source="link"``,
+    M7A) or an in-person QR scan (``source="qr"``, M7B). deeds records the inviter→invitee link; a
+    link referral is active immediately, a QR referral awaits the inviter's confirmation. No PII —
+    ids only. ``source`` defaults to ``link`` so older events still load."""
 
     event_type = "identity.member_referred"
     inviter_user_id: uuid.UUID
     invitee_user_id: uuid.UUID
+    source: Literal["link", "qr"] = "link"
 
 
 class PhoneVerified(DomainEvent):

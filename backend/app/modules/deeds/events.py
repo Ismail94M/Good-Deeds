@@ -98,3 +98,13 @@ class DeedWithdrawn(DomainEvent):
     doer_id: uuid.UUID | None
     previous_status: Literal["pending", "verified"]
     same_act_group_id: uuid.UUID | None
+
+
+class ReferralAwaitingConfirmation(DomainEvent):
+    """M7B: an in-person QR referral was recorded and needs the inviter's confirmation.
+    notifications prompts the inviter. ids only."""
+
+    event_type = "deeds.referral_awaiting_confirmation"
+    referral_id: uuid.UUID
+    inviter_user_id: uuid.UUID
+    invitee_user_id: uuid.UUID

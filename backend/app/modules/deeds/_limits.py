@@ -131,6 +131,11 @@ class ReferralConfig(RuntimeConfig):
     # Safeguard (T6): referral credits beyond this many per inviter per IST month still count for
     # the Verified Deeds total but are minted *not* prize-rank eligible. 0 means no cap.
     prize_rank_monthly_cap: int
+    # M7B: days an in-person QR referral waits for the inviter's confirmation before it expires
+    # without credit.
+    confirm_expiry_days: int
+    # M7B: the generic recognition-note options the inviter may pick from (slugs; UI shows labels).
+    recognition_kinds: tuple[str, ...]
 
 
 async def load_referral(session: AsyncSession) -> tuple[int, ReferralConfig]:
