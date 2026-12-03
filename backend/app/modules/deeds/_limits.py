@@ -107,3 +107,32 @@ class DeedLimits(RuntimeConfig):
 async def load_limits(session: AsyncSession) -> tuple[int, DeedLimits]:
     """``(version, limits)`` of the active ``deeds`` config. Fails closed if it is missing."""
     return await load(session, DeedLimits)
+
+
+class ReferralConfig(RuntimeConfig):
+    """Config namespace ``referral`` (M7A, docs/M7A-DESIGN.md).
+
+    One Verified Deed is awarded to the inviter when their invitee completes a first
+    independently-verified deed. Shipped dark (``enabled`` false) and turned on by publishing a
+    version.
+    """
+
+    namespace = "referral"
+
+    # Master switch for the whole referral-credit feature.
+    enabled: bool
+    # The qualifying deed's reporter must not be the inviter (blocks self-witnessing, T3).
+    require_independent_reporter: bool
+    # Withhold credit when inviter and invitee share a device/IP cluster (T5).
+    block_credit_on_shared_device: bool
+    # The existing category slug the referral credit deed is filed under (folded in, never a new
+    # category, D-M7A). Must be a slug in the ``deeds`` config.
+    credit_category: str
+    # Safeguard (T6): referral credits beyond this many per inviter per IST month still count for
+    # the Verified Deeds total but are minted *not* prize-rank eligible. 0 means no cap.
+    prize_rank_monthly_cap: int
+
+
+async def load_referral(session: AsyncSession) -> tuple[int, ReferralConfig]:
+    """``(version, config)`` of the active ``referral`` config. Fails closed if it is missing."""
+    return await load(session, ReferralConfig)
