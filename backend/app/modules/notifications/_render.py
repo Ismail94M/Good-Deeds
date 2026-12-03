@@ -255,6 +255,9 @@ def _render_one(row: Notification, ctx: _Context) -> NotificationItem:
     elif kind == K.DEED_VERIFIED:
         text = f"Your deed about {who} was verified."
         link = _link("deed", row.deed_id)
+    elif kind == K.INVITE_CONFIRM:
+        text = f"{who} joined Good Deeds through your invite. Tap to recognise them."
+        link = _link("invitations")
     elif kind == K.NETWORK:
         if count <= 1:
             text = f"{who}, who you follow, shared a good deed today."

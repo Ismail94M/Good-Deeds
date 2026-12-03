@@ -89,6 +89,8 @@ def test_notifications_hears_exactly_the_catalogue_events() -> None:
     }
     assert heard == {
         deeds.DeedVerified.event_type,
+        # M7B: the inviter's "confirm this in-person invite" prompt.
+        deeds.ReferralAwaitingConfirmation.event_type,
         DeedLiked.event_type,
         CommentPosted.event_type,
         UserFollowed.event_type,

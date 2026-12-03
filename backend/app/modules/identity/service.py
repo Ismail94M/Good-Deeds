@@ -58,6 +58,7 @@ from app.modules.identity.models import (
     Consent,
     DoerCode,
     EmailVerification,
+    InviteConsumption,
     OAuthAccount,
     OtpPurpose,
     PhoneHistory,
@@ -70,6 +71,7 @@ from app.modules.identity.models import (
 )
 from app.modules.identity.schemas import (
     AgeAndConsent,
+    InviteQrResponse,
     Me,
     OnboardingStatus,
     PhoneStartResponse,
@@ -93,9 +95,13 @@ __all__ = [
     "UserAnonymised",
     # Names, handles and picture references (``public_summaries``).
     "UserSummary",
+    "invite_preview",
+    # M7B in-person invite QR.
+    "invite_qr",
     # M7A referral capture.
     "referral_link",
     "referral_preview",
+    "resolve_invite_token",
     "system_user_id",
 ]
 
@@ -422,7 +428,9 @@ async def register_with_password(session: AsyncSession, data: SignupRequest) -> 
     emit(session, UserRegistered(user_id=user.id, method="password"))
     # M6B: password sign-ups start unverified; send a verification email (OAuth is verified).
     emit(session, EmailVerificationRequested(user_id=user.id))
-    await _capture_referral(session, user.id, data.ref)
+    # M7B in-person QR invite takes precedence over an M7A shared-link ref.
+    if not await _capture_invite(session, user.id, data.invite_token):
+        await _capture_referral(session, user.id, data.ref)
     await session.flush()
     return user
 
@@ -438,7 +446,10 @@ async def authenticate_password(session: AsyncSession, email: str, password: str
 
 
 async def login_with_oauth(
-    session: AsyncSession, identity: OAuthIdentity, ref: str | None = None
+    session: AsyncSession,
+    identity: OAuthIdentity,
+    ref: str | None = None,
+    invite_token: str | None = None,
 ) -> User:
     account = await session.scalar(
         select(OAuthAccount).where(
@@ -480,7 +491,8 @@ async def login_with_oauth(
     )
     await _ensure_doer_code(session, user)
     emit(session, UserRegistered(user_id=user.id, method=identity.provider))
-    await _capture_referral(session, user.id, ref)
+    if not await _capture_invite(session, user.id, invite_token):
+        await _capture_referral(session, user.id, ref)
     await session.flush()
     return user
 
@@ -1287,6 +1299,111 @@ async def resolve_qr_token(
             code="qr_invalid",
         )
     return _resolved(found[0], found[1], parsed.window)
+
+
+# --------------------------------------------------- M7B in-person invite QR
+
+
+async def invite_qr(
+    session: AsyncSession, user: User, now: float | None = None
+) -> InviteQrResponse:
+    """The inviter's rotating in-person invite QR (M7B). A stranger's camera opens
+    ``{web}/invite/{token}`` to register. Reuses the 30s rotation with the ``invite-qr`` purpose."""
+    config = await _invite_qr_config(session)
+    if not config.enabled:
+        raise Forbidden("In-person invites aren't available right now.", code="invite_qr_disabled")
+    if not (await onboarding_status(session, user)).complete:
+        raise Forbidden(
+            "Finish setting up your account to invite people.", code="onboarding_required"
+        )
+    code = await _ensure_doer_code(session, user)
+    if code.revoked_at is not None:
+        raise Forbidden("Your code is disabled. Contact support.", code="qr_revoked")
+    now = time.time() if now is None else now
+    window = _qr.current_window(config.window_seconds, now)
+    token = _qr.make_token(code.short_id, code.key_version, window, purpose="invite-qr")
+    next_window_start = (window + 1) * config.window_seconds
+    expiry = _qr.window_expiry(window, config.window_seconds, config.grace_windows)
+    base = get_settings().web_base_url.rstrip("/")
+    return InviteQrResponse(
+        token=token,
+        scan_url=f"{base}/invite/{token}",
+        expires_at=datetime.fromtimestamp(expiry, UTC),
+        refresh_after_seconds=max(1, int(next_window_start - now)),
+        window_seconds=config.window_seconds,
+    )
+
+
+async def _invite_qr_config(session: AsyncSession) -> _qr.InviteQrConfig:
+    _, config = await load(session, _qr.InviteQrConfig)
+    return config
+
+
+async def resolve_invite_token(
+    session: AsyncSession, token: str | None, now: float | None = None
+) -> tuple[uuid.UUID, int] | None:
+    """The inviter id + token window behind a scanned invite-QR token, or None if it is
+    invalid/expired, signed with an old key, the feature is off, or the inviter isn't onboarded."""
+    if not token:
+        return None
+    config = await _invite_qr_config(session)
+    if not config.enabled:
+        return None
+    parsed = _qr.parse_token(token)
+    if parsed is None:
+        return None
+    found = await _active_doer(session, parsed.short_id)
+    if found is None:
+        return None
+    code, user = found
+    if not _qr.signature_valid(
+        parsed,
+        code.key_version,
+        config.window_seconds,
+        config.grace_windows,
+        now,
+        purpose="invite-qr",
+    ):
+        return None
+    return user.id, parsed.window
+
+
+async def invite_preview(session: AsyncSession, token: str) -> ReferralPreview | None:
+    """Who invited you, for the public /invite/{token} registration page (M7B), or None."""
+    resolved = await resolve_invite_token(session, token)
+    if resolved is None:
+        return None
+    inviter_id, _ = resolved
+    user = await session.get(User, inviter_id)
+    assert user is not None
+    return ReferralPreview(handle=user.handle, display_name=user.display_name)
+
+
+async def _capture_invite(
+    session: AsyncSession, invitee_id: uuid.UUID, invite_token: str | None
+) -> bool:
+    """M7B: consume the invite-QR token-window exactly once and record an in-person (``qr``)
+    referral. Returns True if captured. An invalid/expired/already-consumed token is ignored (the
+    account still registers, just unlinked) — the token-window is single-use and replay-proof."""
+    resolved = await resolve_invite_token(session, invite_token)
+    if resolved is None:
+        return False
+    inviter_id, window = resolved
+    if inviter_id == invitee_id:
+        return False
+    result = await session.execute(
+        insert(InviteConsumption)
+        .values(inviter_user_id=inviter_id, window=window, invitee_user_id=invitee_id)
+        .on_conflict_do_nothing(index_elements=["inviter_user_id", "window"])
+        .returning(InviteConsumption.id)
+    )
+    if result.scalar_one_or_none() is None:
+        return False  # this token-window was already used — reject the replay, keep the account
+    emit(
+        session,
+        MemberReferred(inviter_user_id=inviter_id, invitee_user_id=invitee_id, source="qr"),
+    )
+    return True
 
 
 def normalize_short_id(raw: str) -> str | None:

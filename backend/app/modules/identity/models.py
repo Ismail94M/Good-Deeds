@@ -221,6 +221,28 @@ class PhoneHistory(Base):
     )
 
 
+class InviteConsumption(Base):
+    """M7B: one in-person invite-QR token-window is consumed by exactly one registration, so a
+    replayed or screenshotted token can't register again (D-M7B-1). ``window`` is the token's 30s
+    time-bucket; the pair (inviter, window) is unique, which also resolves concurrent scans to one.
+    """
+
+    __tablename__ = "invite_consumptions"
+    __table_args__ = (
+        UniqueConstraint("inviter_user_id", "window", name="uq_invite_consumptions_inviter_window"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    inviter_user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT"), index=True
+    )
+    window: Mapped[int] = mapped_column(Integer)
+    invitee_user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    consumed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
 class EmailVerification(Base):
     """A single-use, hashed email-verification token (M6B D140). TTL from the ``identity`` config
     (24 h); set-once ``consumed_at``. The newest unused token supersedes older ones (service)."""

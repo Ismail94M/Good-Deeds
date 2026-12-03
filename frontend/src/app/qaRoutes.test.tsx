@@ -71,17 +71,15 @@ describe('§5.2 guards: RequireAuth routes', () => {
 })
 
 describe('§5.2: routes that M2 does not add (D26)', () => {
-  it.each(['/report/invite', '/invite/sometoken', '/me/invites'])(
-    '%s is the not-found page',
-    async (path) => {
-      mockApi(signedIn(makeMe()))
-      const { router } = renderApp(path)
-      // Not redirected anywhere: the catch-all page answers.
-      expect(await screen.findByRole('heading', { level: 1 })).toBeVisible()
-      expect(router.state.location.pathname).toBe(path)
-      expect(screen.queryByText(/invite/i, { selector: 'h1' })).not.toBeInTheDocument()
-    },
-  )
+  // /invite/:token is now a real route (M7B in-person invite); it redirects into sign-up.
+  it.each(['/report/invite', '/me/invites'])('%s is the not-found page', async (path) => {
+    mockApi(signedIn(makeMe()))
+    const { router } = renderApp(path)
+    // Not redirected anywhere: the catch-all page answers.
+    expect(await screen.findByRole('heading', { level: 1 })).toBeVisible()
+    expect(router.state.location.pathname).toBe(path)
+    expect(screen.queryByText(/invite/i, { selector: 'h1' })).not.toBeInTheDocument()
+  })
 })
 
 describe('header on M2 pages (D25)', () => {

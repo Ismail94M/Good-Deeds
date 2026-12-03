@@ -20,6 +20,7 @@ from app.modules.identity.schemas import (
     EmailVerifyRequest,
     EmailVerifyResendResponse,
     EmailVerifyResponse,
+    InviteQrResponse,
     LoginRequest,
     Me,
     OAuthLoginRequest,
@@ -154,7 +155,9 @@ async def oauth_login(
         raise Unauthorized(
             "We couldn't sign you in with that account. Please try again.", code="oauth_failed"
         ) from exc
-    user = await service.login_with_oauth(session, identity, ref=data.ref)
+    user = await service.login_with_oauth(
+        session, identity, ref=data.ref, invite_token=data.invite_token
+    )
     return await _start_session(session, response, user, device_id)
 
 
@@ -311,6 +314,23 @@ async def referral_preview(ref: str, session: Session) -> ReferralPreview:
     preview = await service.referral_preview(session, ref)
     if preview is None:
         raise NotFound("No such invite.", code="referral_not_found")
+    return preview
+
+
+@router.get("/users/me/invite-qr", response_model=InviteQrResponse, tags=["users"])
+async def my_invite_qr(user: CurrentUser, session: Session) -> InviteQrResponse:
+    """My rotating in-person invite QR (M7B). Refreshes every 30s on the client."""
+    result = await service.invite_qr(session, user)
+    await session.commit()
+    return result
+
+
+@router.get("/invite/{token}/preview", response_model=ReferralPreview, tags=["users"])
+async def invite_preview(token: str, session: Session) -> ReferralPreview:
+    """Who invited you (M7B): public, for the /invite/{token} registration page. 404 if invalid."""
+    preview = await service.invite_preview(session, token)
+    if preview is None:
+        raise NotFound("This invite is not valid or has expired.", code="invite_not_found")
     return preview
 
 

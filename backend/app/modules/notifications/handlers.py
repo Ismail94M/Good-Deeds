@@ -99,6 +99,10 @@ async def on_deed_verified(session: AsyncSession, event: deeds.DeedVerified) -> 
     """The doer: "{reporter} recognised you". The reporter of an invite deed: "Your deed about
     {doer} was verified" (A21; a QR deed is verified as it is sent). Then the network fan-out
     (D110), done by ``notifications.fanout_network``."""
+    # M7B: a referral credit deed is a synthetic "Verified Deed" with the system account as
+    # reporter — not a real recognition, so it never notifies anyone.
+    if event.method == "referral":
+        return
     config, now = await _config(session), _now()
     await notify(
         session,
@@ -126,6 +130,27 @@ async def on_deed_verified(session: AsyncSession, event: deeds.DeedVerified) -> 
             now=now,
         )
     await start_fanout(session, event, config=config, now=now)
+
+
+@subscribe(deeds.ReferralAwaitingConfirmation)
+async def on_referral_awaiting(
+    session: AsyncSession, event: deeds.ReferralAwaitingConfirmation
+) -> None:
+    """M7B: prompt the inviter to confirm (or decline) someone who joined via their QR. One row
+    per registration (deduped on the referral)."""
+    config, now = await _config(session), _now()
+    await notify(
+        session,
+        Notice(
+            kind=K.INVITE_CONFIRM,
+            recipient_id=event.inviter_user_id,
+            actor_id=event.invitee_user_id,
+            dedupe_key=f"invite_confirm:{event.referral_id}",
+            data={"referral_id": str(event.referral_id)},
+        ),
+        config=config,
+        now=now,
+    )
 
 
 # --------------------------------------------------- feed

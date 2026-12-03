@@ -27,6 +27,8 @@ export function linkHref(link: NotificationLink | null): string | null {
       return `/me/connections?tab=${target === 'following' ? 'following' : 'followers'}`
     case 'settings':
       return '/settings/notifications'
+    case 'invitations':
+      return '/me/invitations'
     default:
       return null
   }

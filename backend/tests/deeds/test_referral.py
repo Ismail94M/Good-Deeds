@@ -118,7 +118,7 @@ async def test_credit_on_first_independent_deed(session: AsyncSession) -> None:
         select(Referral).where(Referral.invitee_user_id == invitee.user_id)
     )
     assert referral is not None
-    assert referral.status == ReferralStatus.CREDITED
+    assert referral.status == ReferralStatus.CONFIRMED
     assert referral.qualifying_deed_id == deed.id
     assert referral.credit_deed_id == credit.id
 
@@ -177,7 +177,7 @@ async def test_no_credit_when_inviter_is_the_witness(session: AsyncSession) -> N
     referral = await session.scalar(
         select(Referral).where(Referral.invitee_user_id == invitee.user_id)
     )
-    assert referral is not None and referral.status == ReferralStatus.PENDING
+    assert referral is not None and referral.status == ReferralStatus.CONFIRMED
 
 
 async def test_no_credit_without_a_referral(session: AsyncSession) -> None:
@@ -229,7 +229,11 @@ async def test_reversal_returns_referral_to_pending(session: AsyncSession) -> No
     referral = await session.scalar(
         select(Referral).where(Referral.invitee_user_id == invitee.user_id)
     )
-    assert referral is not None and referral.status == ReferralStatus.PENDING
+    assert (
+        referral is not None
+        and referral.status == ReferralStatus.CONFIRMED
+        and referral.credit_deed_id is None
+    )
     assert referral.credit_deed_id is None
 
     await reconcile_deed(session, credit.id)

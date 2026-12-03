@@ -157,6 +157,27 @@ export function ProfilePage() {
         </svg>
         Invite a friend
       </Link>
+      <Link
+        to="/recognise"
+        className={`inline-flex min-h-12 items-center justify-center gap-2 rounded-lg border border-brand-100 bg-brand-50 px-4 font-semibold text-brand-900 hover:bg-brand-100 ${focusRing}`}
+      >
+        <svg
+          aria-hidden
+          viewBox="0 0 24 24"
+          className="size-4.5"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <rect x="3" y="3" width="7" height="7" rx="1" />
+          <rect x="14" y="3" width="7" height="7" rx="1" />
+          <rect x="3" y="14" width="7" height="7" rx="1" />
+          <path d="M14 14h3v3M21 21v.01M17 21h.01M21 17h.01" />
+        </svg>
+        Recognise someone new
+      </Link>
       <div className="grid grid-cols-2 gap-2">
         <Link
           to="/me/self-logs/new"
