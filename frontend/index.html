@@ -15,6 +15,13 @@
     <title>Good Deeds</title>
     <meta name="description" content="Make kindness visible. Make goodness contagious." />
     <!--
+      SEO default (docs/SEO-DESIGN.md §4): every route is noindex until a page opts in. Only the
+      public pages (/, /guidelines, and the backend-rendered /impact/bangalore) set
+      `index, follow`; the <Seo> component resets this to noindex on navigation, so profiles,
+      deeds, leaderboards and settings are never indexed.
+    -->
+    <meta name="robots" content="noindex, follow" />
+    <!--
       Link previews (Q40): the same generic tags for every page, so no deed's name, photo, text,
       area or category is ever in the HTML. Crawlers don't run JavaScript; the app loads a deed
       only after the visibility check.
