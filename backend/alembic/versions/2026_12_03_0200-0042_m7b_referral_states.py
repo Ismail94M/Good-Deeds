@@ -54,9 +54,7 @@ def upgrade() -> None:
     op.create_check_constraint("referral_source", "referrals", "source IN ('link', 'qr')")
 
     # 2. Widen status (``awaiting_confirmation`` is 21 chars), migrate values, swap the check.
-    op.alter_column(
-        "referrals", "status", type_=sa.String(30), existing_type=sa.String(20)
-    )
+    op.alter_column("referrals", "status", type_=sa.String(30), existing_type=sa.String(20))
     op.drop_constraint("referral_status", "referrals", type_="check")
     op.execute(
         "UPDATE referrals SET status='confirmed', confirmed_at=COALESCE(confirmed_at, created_at) "
