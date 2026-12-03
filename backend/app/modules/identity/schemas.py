@@ -81,12 +81,22 @@ Ref = Annotated[
 ]
 
 
+# M7B: the raw rotating invite-QR token scanned in person (/invite/{token}). Permissive; an
+# invalid/expired/consumed token is ignored (the account still registers, just unlinked).
+InviteToken = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, max_length=64),
+    AfterValidator(_safe_text),
+]
+
+
 class SignupRequest(AgeAndConsent):
     email: SafeEmail
     password: Password
     display_name: DisplayName
     handle: Handle
     ref: Ref | None = None
+    invite_token: InviteToken | None = None
 
 
 class LoginRequest(BaseModel):
@@ -100,6 +110,19 @@ class OAuthLoginRequest(BaseModel):
     token: Annotated[str, StringConstraints(min_length=10, max_length=8192)]
     # M7A: an inviter's handle when a new account is created from this sign-in.
     ref: Ref | None = None
+    # M7B: an in-person invite-QR token when a new account is created from this sign-in.
+    invite_token: InviteToken | None = None
+
+
+class InviteQrResponse(BaseModel):
+    """M7B: the inviter's rotating in-person invite QR (reuses the 30s rotation)."""
+
+    token: str
+    # {web}/invite/{token} — what the stranger's camera opens.
+    scan_url: str
+    expires_at: datetime
+    refresh_after_seconds: int
+    window_seconds: int
 
 
 class ReferralLink(BaseModel):

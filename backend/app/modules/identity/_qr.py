@@ -53,12 +53,14 @@ def current_window(window_seconds: int, now: float | None = None) -> int:
     return int((time.time() if now is None else now) // window_seconds)
 
 
-def _signature(short_id: str, key_version: int, window: int) -> str:
-    return keyed_hash("qr", short_id, str(key_version), str(window))[:_SIGNATURE_LENGTH]
+def _signature(short_id: str, key_version: int, window: int, purpose: str = "qr") -> str:
+    # ``purpose`` domain-separates token families: "qr" for deed-scan tokens, "invite-qr" for the
+    # M7B in-person invite tokens, so one can never be verified as the other.
+    return keyed_hash(purpose, short_id, str(key_version), str(window))[:_SIGNATURE_LENGTH]
 
 
-def make_token(short_id: str, key_version: int, window: int) -> str:
-    return f"{short_id}.{window}.{_signature(short_id, key_version, window)}"
+def make_token(short_id: str, key_version: int, window: int, purpose: str = "qr") -> str:
+    return f"{short_id}.{window}.{_signature(short_id, key_version, window, purpose)}"
 
 
 def manual_code(short_id: str, key_version: int, window: int) -> str:
@@ -106,8 +108,18 @@ def signature_valid(
     window_seconds: int,
     grace_windows: int,
     now: float | None = None,
+    purpose: str = "qr",
 ) -> bool:
     if parsed.window not in accepted_windows(window_seconds, grace_windows, now):
         return False
-    expected = _signature(parsed.short_id, key_version, parsed.window)
+    expected = _signature(parsed.short_id, key_version, parsed.window, purpose)
     return constant_time_equal(expected, parsed.signature)
+
+
+class InviteQrConfig(RuntimeConfig):
+    """Config namespace ``invite_qr`` (M7B, seeded by migration 0043)."""
+
+    namespace = "invite_qr"
+    enabled: bool
+    window_seconds: int
+    grace_windows: int
