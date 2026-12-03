@@ -487,16 +487,15 @@ async def login_with_oauth(
 
 async def _resolve_referrer(session: AsyncSession, ref: str | None) -> uuid.UUID | None:
     """The active, non-system account whose handle is ``ref`` (M7A), or None. Unknown/blank/system
-    handles return None so a bad ref is simply ignored."""
+    handles return None so a bad ref is simply ignored. Routed through ``get_user_by_handle`` so a
+    NUL byte or lone surrogate in ``ref`` is a clean miss, not a 500 (PT-002 class; the public
+    ``/referrals/preview`` passes ``ref`` straight through)."""
     if not ref or not ref.strip():
         return None
-    return await session.scalar(
-        select(User.id).where(
-            User.handle == ref.strip().lower(),
-            User.status == UserStatus.ACTIVE,
-            User.is_system.is_(False),
-        )
-    )
+    user = await get_user_by_handle(session, ref.strip())
+    if user is None or user.status != UserStatus.ACTIVE:
+        return None
+    return user.id
 
 
 async def _capture_referral(session: AsyncSession, invitee_id: uuid.UUID, ref: str | None) -> None:

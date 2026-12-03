@@ -53,6 +53,15 @@ async def test_referral_preview(session: AsyncSession, client: AsyncClient) -> N
     assert missing.status_code == 404
 
 
+async def test_preview_handles_hostile_ref_cleanly(
+    session: AsyncSession, client: AsyncClient
+) -> None:
+    # PT-002 class: a NUL byte / lone surrogate or injection in ref must be a clean miss, not a 500.
+    for ref in ("\x00abc", "' OR 1=1--", "a" * 5000, "good-deeds"):
+        res = await client.get("/api/referrals/preview", params={"ref": ref})
+        assert res.status_code == 404, f"{ref!r} -> {res.status_code}"
+
+
 async def test_my_referral_link(session: AsyncSession, client: AsyncClient) -> None:
     me = await signup(client, handle="linkowner")
     res = await client.get(

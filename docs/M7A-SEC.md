@@ -76,6 +76,28 @@ layer among several (phone uniqueness, independence, cap), not the only one. Not
 
 ---
 
+## Pentest (focused manual, 2026-12-03, against the running stack)
+
+Probed the HTTP surface M7A adds. Result: **1 bug found and fixed, 1 accepted, rest clean.**
+
+- **PT-M7A-1 (fixed) — `GET /referrals/preview?ref=%00…` returned 500.** The public preview passed
+  `ref` straight into a handle query, and a NUL byte (PT-002 class) crashed the request.
+  **Fixed:** `_resolve_referrer` now routes through `get_user_by_handle`, which guards NUL / lone
+  surrogates and excludes the system account, so a hostile `ref` is a clean 404. Pinned by
+  `test_preview_handles_hostile_ref_cleanly`. (Sign-up's `ref` was already `_safe_text`-validated →
+  422.)
+- **PT-M7A-2 (accepted) — `/referrals/preview` is public and unthrottled.** Consistent with the
+  existing unauthenticated `GET /users/{handle}` public-profile endpoint, which has no rate limit
+  either; the preview exposes no more than a public display name (handles are already enumerable).
+  Not a new exposure; broader public-read throttling is a platform-wide decision, not M7A-specific.
+- **Clean:** SQLi in `ref` → 404 (parameterized), overlong `ref` → 404 / 422, bad percent-encoding
+  → 404, the "Good Deeds" system account is hidden (`/referrals/preview?ref=good-deeds` → 404),
+  `/users/me/referral` is auth-gated (401 without / bad token) and returns only the caller's own
+  link (no IDOR), and sign-up `ref` NUL/overlong → 422. No account-takeover or framing vector:
+  attributing a referral to someone only ever grants *them* a deed (and only if the invitee does a
+  real third-party-witnessed deed), and referral deeds carry a null counterpart so they never feed
+  fraud concentration against anyone.
+
 ## Notes
 - No PII, coordinates or free text in the `referral`/`MemberReferred` events (ids only).
 - The referral credit deed has no location, so it attributes to the inviter's city region (O1,
