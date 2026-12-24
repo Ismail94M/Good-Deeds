@@ -143,6 +143,28 @@ public feed or on the map. Safeguards: self-referral and duplicate credit blocke
 witness their own invitee (independence), shared-device withholding, a monthly prize-rank cap, and
 auto-reversal if the qualifying deed is invalidated. No separate "People Inspired" metric.
 
+**M7B In-person Invitations** — **Built** (2026-12-04; branch `m7b-invitations`, PR #17; design
+`docs/M7B-DESIGN.md`, decisions D-M7B-1..5; security review `docs/M7B-SEC.md`, 0 high/0 med/4 low;
+migrations 0042–0045). Builds on M7A. A member shows a stranger a rotating in-person invite QR; the
+stranger scans it and joins on the spot as a full member. The referral waits in
+`awaiting_confirmation` until the inviter confirms it (from in-app notifications / `/me/invitations`),
+optionally adding a private recognition note (not a deed, no points, D-M7B-5). Referral credit (the
+M7A Verified Deed) is unlocked only after confirmation **and** the invitee's first
+independently-verified deed. Safeguards: signed single-use tokens (one registration per 30s window,
+replay-proof), the confirmation gate, 7-day expiry, and a volume-based `invite_anomaly`
+admin-review detector.
+
+**Public SEO & Bangalore impact page** — **Built** (2026-12-04; branch `seo-public-impact`, PR #18;
+design `docs/SEO-DESIGN.md`; no migration, no new dependency). Makes Good Deeds discoverable by
+Google/Bing and showcases Bangalore's collective monthly impact, while keeping individual
+contributors out of the search index. A backend `seo` module server-renders `/impact/bangalore`
+(aggregate verified-deed totals for the IST month: verified deeds, people helped, active areas — no
+identities), plus `/robots.txt` and `/sitemap.xml` (only `/`, `/guidelines`, `/impact/bangalore`).
+Page-level indexing: `index.html` defaults to `noindex, follow`; only the three public pages opt into
+`index, follow`, so profiles, deeds and leaderboards are never indexed. Production needs
+`GD_WEB_BASE_URL` set to the real domain; see `docs/SEO-DESIGN.md §7` for deployment and Google
+Search Console steps.
+
 **M7 Moderation**
 - Report a post. (Comment reporting and removal were moved into M3, PO decision Q38.)
 - AI pre-screen (flags only, never auto-removes).
